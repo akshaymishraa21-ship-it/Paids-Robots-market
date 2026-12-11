@@ -111,6 +111,13 @@ init_db()
 class MakePost(StatesGroup):
     waiting_for_paragraph = State()
 
+class MakeCustomPost(StatesGroup):
+    photo = State()
+    description = State()
+    button_name = State()
+    button_link = State()
+    target_username = State()
+
 class MakeGiveaway(StatesGroup):
     photo = State()
     desc = State()
@@ -146,6 +153,13 @@ def is_admin(user):
     if user.username and user.username.lower() in ADMIN_USERNAMES:
         return True
     return False
+
+def is_disturbor_dm(message: Message) -> bool:
+    if not message.from_user or message.chat.type != "private":
+        return False
+    if message.from_user.id == OWNER_ID:
+        return True
+    return bool(message.from_user.username and message.from_user.username.lower() == "disturbor")
 
 def apply_premium_emojis(text):
     emoji_replacements = {
@@ -215,6 +229,118 @@ async def update_live_messages():
                 c_conn.close()
         except Exception:
             pass
+
+
+# --- /MADE CUSTOM PUBLISH WORKFLOW (@disturbor IN DM) ---
+@dp.message(F.chat.type == "private", Command("made"))
+async def cmd_made(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    await state.clear()
+    await state.set_state(MakeCustomPost.photo)
+    await message.reply(
+        "🖼 Send a **photo** for the post, or reply `no` to skip.",
+        parse_mode="Markdown"
+    )
+
+@dp.message(F.chat.type == "private", MakeCustomPost.photo, F.photo)
+async def made_photo(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    await state.update_data(made_photo_id=message.photo[-1].file_id)
+    await state.set_state(MakeCustomPost.description)
+    await message.reply("📝 Now send the **description**:", parse_mode="Markdown")
+
+@dp.message(F.chat.type == "private", MakeCustomPost.photo)
+async def made_photo_skip_or_invalid(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    txt = (message.text or "").strip().lower()
+    if txt == "no":
+        await state.update_data(made_photo_id=None)
+        await state.set_state(MakeCustomPost.description)
+        await message.reply("📝 Now send the **description**:", parse_mode="Markdown")
+    else:
+        await message.reply("⚠️ Send a **photo** or type `no` to skip.", parse_mode="Markdown")
+
+@dp.message(F.chat.type == "private", MakeCustomPost.description)
+async def made_description(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    desc = message.html_text or message.text
+    if not desc:
+        return await message.reply("⚠️ Please send text for the description.")
+    await state.update_data(made_desc=desc)
+    await state.set_state(MakeCustomPost.button_name)
+    await message.reply("🔘 Send the **button name**:", parse_mode="Markdown")
+
+@dp.message(F.chat.type == "private", MakeCustomPost.button_name)
+async def made_button_name(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    btn_text = (message.text or "").strip()
+    if not btn_text:
+        return await message.reply("⚠️ Please send a non-empty button name.")
+    await state.update_data(made_btn_text=btn_text)
+    await state.set_state(MakeCustomPost.button_link)
+    await message.reply("🔗 Send the **button inline link** (starting with `https://`, `http://`, or `tg://`):", parse_mode="Markdown")
+
+@dp.message(F.chat.type == "private", MakeCustomPost.button_link)
+async def made_button_link(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    url = (message.text or "").strip()
+    if not (url.startswith("https://") or url.startswith("http://") or url.startswith("tg://")):
+        return await message.reply("⚠️ Link must start with `https://`, `http://`, or `tg://`. Try again:", parse_mode="Markdown")
+    await state.update_data(made_btn_url=url)
+    await state.set_state(MakeCustomPost.target_username)
+    await message.reply("📣 Where should I publish this? Send the **@username** (or channel/group ID):", parse_mode="Markdown")
+
+@dp.message(F.chat.type == "private", MakeCustomPost.target_username)
+async def made_target_and_publish(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    raw_target = (message.text or "").strip()
+    if not raw_target:
+        return await message.reply("⚠️ Please send a `@username` or chat ID.")
+
+    try:
+        target_chat = int(raw_target)
+    except ValueError:
+        uname = raw_target.lstrip("@")
+        target_chat = f"@{uname}"
+
+    data = await state.get_data()
+    photo_id = data.get("made_photo_id")
+    formatted_text = apply_premium_emojis(data["made_desc"])
+    btn_text = data["made_btn_text"]
+    btn_url = data["made_btn_url"]
+
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=btn_text, url=btn_url)]]
+    )
+
+    try:
+        if photo_id:
+            await bot.send_photo(
+                chat_id=target_chat,
+                photo=photo_id,
+                caption=formatted_text,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        else:
+            await bot.send_message(
+                chat_id=target_chat,
+                text=formatted_text,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+    except Exception as e:
+        return await message.reply(f"❌ Failed to publish to `{html.escape(str(target_chat))}:\n`{html.escape(str(e))}`", parse_mode="HTML")
+
+    await state.clear()
+    await message.reply(f"✅ Published to `{html.escape(str(target_chat))}` with inline link button!", parse_mode="HTML")
 
 
 # --- GENERAL COMMANDS ---
