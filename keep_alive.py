@@ -4,7 +4,6 @@ import sqlite3
 import hashlib
 import hmac
 import urllib.parse
-import base64
 from datetime import datetime, timedelta
 from threading import Thread
 from flask import Flask, request, jsonify, send_from_directory
@@ -12,7 +11,7 @@ from flask import Flask, request, jsonify, send_from_directory
 app = Flask(__name__, static_folder=".")
 DB_PATH = "market_stats.db"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
-OWNER_ID = int(os.environ.get("OWNER_ID", "6146191046"))
+OWNER_ID = int(os.environ.get("OWNER_ID", os.environ.get("BOT_OWNER_ID", "6146191046")))
 OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "disturbor").lower()
 WALLET_ADDRESS = os.environ.get("WALLET_ADDRESS", "Disturborme.ton")
 ANON_POST_FEE = float(os.environ.get("ANON_POST_FEE", "0.5"))
@@ -25,7 +24,6 @@ def get_db():
 
 
 def verify_init_data(init_data: str):
-    """Validate Telegram WebApp initData HMAC-SHA256 signature."""
     if not init_data or not BOT_TOKEN:
         return None
     try:
@@ -49,10 +47,34 @@ def get_request_user():
     user = verify_init_data(init_data)
     if user:
         return user
-    # Fallback for local preview only when BOT_TOKEN is unset
     if not BOT_TOKEN:
         return {"id": OWNER_ID, "username": OWNER_USERNAME, "first_name": "Preview"}
     return None
+
+
+def is_owner_user(user: dict) -> bool:
+    uid = int(user.get("id", 0))
+    uname = (user.get("username") or "").lower()
+    return uid == OWNER_ID or uname == OWNER_USERNAME
+
+
+def get_bot_enabled(cur) -> bool:
+    cur.execute("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT)")
+    cur.execute("SELECT value FROM bot_settings WHERE key='bot_enabled'")
+    row = cur.fetchone()
+    return True if not row else (str(row["value"]).lower() != "false")
+
+
+def record_audit(event_type, actor_id, actor_username, chat_id, chat_title, amount, details):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO audit_history (event_type, actor_id, actor_username, chat_id, chat_title, amount, details, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (event_type, actor_id, actor_username, chat_id, chat_title, amount, details, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
 
 
 @app.after_request
@@ -94,28 +116,111 @@ def api_me():
     uname = user.get("username") or user.get("first_name") or str(uid)
     conn = get_db()
     cur = conn.cursor()
+    try:
+        cur.execute("ALTER TABLE user_balances ADD COLUMN lang TEXT DEFAULT 'en'")
+    except sqlite3.OperationalError:
+        pass
     cur.execute(
-        "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, 0.0) "
+        "INSERT INTO user_balances (user_id, username, balance, lang) VALUES (?, ?, 0.0, 'en') "
         "ON CONFLICT(user_id) DO UPDATE SET username=excluded.username",
         (uid, uname),
     )
     conn.commit()
-    cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
-    bal = cur.fetchone()["balance"]
-
+    cur.execute("SELECT balance, COALESCE(lang, 'en') AS lang FROM user_balances WHERE user_id=?", (uid,))
+    row = cur.fetchone()
+    bal = float(row["balance"]) if row else 0.0
+    lang = row["lang"] if row and row["lang"] in ("en", "ru", "uk") else "en"
+    bot_enabled = get_bot_enabled(cur)
     cur.execute("SELECT chat_id, title, username FROM connected_groups")
     groups = [dict(r) for r in cur.fetchall()]
     conn.close()
-
-    is_owner = (uid == OWNER_ID) or (uname.lower() == OWNER_USERNAME)
     return jsonify({
         "user": user,
-        "balance": round(float(bal), 4),
+        "balance": round(bal, 4),
+        "lang": lang,
+        "bot_enabled": bot_enabled,
         "wallet_address": WALLET_ADDRESS,
-        "is_owner": is_owner,
+        "is_owner": is_owner_user(user),
         "groups": groups,
         "anon_post_fee": ANON_POST_FEE,
     })
+
+
+@app.route("/api/lang", methods=["POST", "OPTIONS"])
+def api_lang():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    user = get_request_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(force=True)
+    lang = str(data.get("lang", "en")).lower()
+    if lang not in ("en", "ru", "uk"):
+        return jsonify({"error": "Unsupported language"}), 400
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("ALTER TABLE user_balances ADD COLUMN lang TEXT DEFAULT 'en'")
+    except sqlite3.OperationalError:
+        pass
+    cur.execute(
+        "INSERT INTO user_balances (user_id, username, balance, lang) VALUES (?, ?, 0.0, ?) "
+        "ON CONFLICT(user_id) DO UPDATE SET lang=excluded.lang",
+        (uid, uname, lang),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "lang": lang})
+
+
+@app.route("/api/owner/bot_power", methods=["POST", "OPTIONS"])
+def api_owner_bot_power():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    user = get_request_user()
+    if not user or not is_owner_user(user):
+        return jsonify({"error": "Forbidden"}), 403
+    data = request.get_json(force=True)
+    enabled = bool(data.get("enabled", True))
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT)")
+    cur.execute(
+        "INSERT INTO bot_settings (key, value) VALUES ('bot_enabled', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ("true" if enabled else "false",),
+    )
+    conn.commit()
+    conn.close()
+    record_audit(
+        "power",
+        int(user["id"]),
+        user.get("username") or "disturbor",
+        0,
+        "OwnerPanel",
+        0.0,
+        f"Bot turned {'ON' if enabled else 'OFF'}",
+    )
+    return jsonify({"ok": True, "bot_enabled": enabled})
+
+
+@app.route("/api/history", methods=["GET"])
+def api_history():
+    user = get_request_user()
+    if not user or not is_owner_user(user):
+        return jsonify({"error": "Forbidden"}), 403
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, event_type, actor_username, chat_id, chat_title, amount, details, created_at "
+        "FROM audit_history ORDER BY id DESC LIMIT 100"
+    )
+    rows = [dict(r) for r in cur.fetchall()]
+    bot_enabled = get_bot_enabled(cur)
+    conn.close()
+    return jsonify({"history": rows, "bot_enabled": bot_enabled})
 
 
 @app.route("/api/deposit/confirm", methods=["POST", "OPTIONS"])
@@ -132,7 +237,6 @@ def api_deposit_confirm():
         return jsonify({"error": "Invalid amount"}), 400
     uid = int(user["id"])
     uname = user.get("username") or user.get("first_name") or str(uid)
-
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
@@ -149,6 +253,7 @@ def api_deposit_confirm():
     cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
     new_bal = cur.fetchone()["balance"]
     conn.close()
+    record_audit("deposit", uid, uname, 0, "MiniApp", amount, f"TON deposit to {WALLET_ADDRESS}")
     return jsonify({"ok": True, "balance": round(float(new_bal), 4)})
 
 
@@ -166,7 +271,6 @@ def api_order():
     cost = float(data.get("cost_gram", 0))
     if cost <= 0 or item_type not in ("stars", "premium", "nft_gift", "nft_username", "anon_number"):
         return jsonify({"error": "Invalid order"}), 400
-
     uid = int(user["id"])
     uname = user.get("username") or user.get("first_name") or str(uid)
     conn = get_db()
@@ -177,7 +281,6 @@ def api_order():
     if bal < cost:
         conn.close()
         return jsonify({"error": "Insufficient Gram balance"}), 400
-
     cur.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (cost, uid))
     cur.execute(
         "INSERT INTO orders (user_id, username, item_type, item_detail, cost_gram, status, created_at) "
@@ -188,6 +291,7 @@ def api_order():
     cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
     new_bal = cur.fetchone()["balance"]
     conn.close()
+    record_audit("payout", uid, uname, 0, "Market", cost, f"{item_type}: {recipient} ({detail})")
     return jsonify({"ok": True, "balance": round(float(new_bal), 4)})
 
 
@@ -211,13 +315,12 @@ def api_storage():
     user = get_request_user()
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
-    uid = int(user["id"])
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
         "SELECT id, category, title, nft_url, image_url, price_gram, for_sale "
         "FROM nft_listings WHERE owner_id=? ORDER BY id DESC",
-        (uid,),
+        (int(user["id"]),),
     )
     items = [dict(r) for r in cur.fetchall()]
     conn.close()
@@ -246,19 +349,6 @@ def api_storage_price():
     return jsonify({"ok": True})
 
 
-@app.route("/api/giveaways", methods=["GET"])
-def api_giveaways():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT id, description, end_time, max_winners, button_text, status, sponsor_channel "
-        "FROM giveaways ORDER BY id DESC LIMIT 20"
-    )
-    gws = [dict(r) for r in cur.fetchall()]
-    conn.close()
-    return jsonify({"giveaways": gws})
-
-
 @app.route("/api/giveaway/create", methods=["POST", "OPTIONS"])
 def api_giveaway_create():
     if request.method == "OPTIONS":
@@ -275,7 +365,6 @@ def api_giveaway_create():
     target_chats = data.get("target_chats", [])
     image_b64 = data.get("image_b64")
     host_handle = str(data.get("host_handle") or f"@{user.get('username') or 'Paidsmarkets'}")
-
     end_time = (datetime.now() + timedelta(hours=duration_hours)).isoformat()
     created_at = datetime.now().isoformat()
 
@@ -308,11 +397,7 @@ def api_override_winner():
     if request.method == "OPTIONS":
         return ("", 204)
     user = get_request_user()
-    if not user:
-        return jsonify({"error": "Unauthorized"}), 401
-    uid = int(user["id"])
-    uname = (user.get("username") or "").lower()
-    if uid != OWNER_ID and uname != OWNER_USERNAME:
+    if not user or not is_owner_user(user):
         return jsonify({"error": "Forbidden"}), 403
     data = request.get_json(force=True)
     gw_id = int(data.get("giveaway_id", 0))
@@ -337,7 +422,6 @@ def api_anon_post():
     image_b64 = data.get("image_b64", "")
     if not message_text:
         return jsonify({"error": "Message is required"}), 400
-
     uid = int(user["id"])
     conn = get_db()
     cur = conn.cursor()
@@ -347,7 +431,6 @@ def api_anon_post():
     if bal < ANON_POST_FEE:
         conn.close()
         return jsonify({"error": f"Need {ANON_POST_FEE} Grams to post anonymously"}), 400
-
     cur.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (ANON_POST_FEE, uid))
     cur.execute(
         "INSERT INTO anon_posts (user_id, image_b64, message_text, status, created_at) "
