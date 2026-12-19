@@ -13,12 +13,9 @@
   <div class="bg-orb orb-2"></div>
   <div class="bg-orb orb-3"></div>
 
-  <!-- SPLASH SCREEN (5s max) -->
   <div id="splash" class="splash">
     <div class="splash-inner">
-      <div class="pm-logo-box">
-        <span class="pm-monogram">PM</span>
-      </div>
+      <div class="pm-logo-box"><span class="pm-monogram">PM</span></div>
       <h1 class="splash-title">Paidsgame</h1>
       <p class="splash-sub">Powered by @Paidsmarkets</p>
       <p class="splash-tag">The biggest marketplace for Everything</p>
@@ -26,9 +23,7 @@
     </div>
   </div>
 
-  <!-- MAIN APP -->
   <main id="app" class="app hidden">
-    <!-- TAB 1: MARKET -->
     <section id="tab-market" class="tab-panel active">
       <header class="top-header glass">
         <div class="avatar-square">
@@ -41,128 +36,76 @@
             <span id="balanceValue">0.00</span>
           </div>
           <button id="openDepositBtn" class="plus-btn" aria-label="Deposit">+</button>
+          <select id="langSelect" class="lang-select" aria-label="Language">
+            <option value="en">EN</option>
+            <option value="ru">RU</option>
+            <option value="uk">UK</option>
+          </select>
         </div>
       </header>
 
-      <!-- Swipeable Banner Carousel -->
       <div class="carousel-wrap">
         <div id="carouselTrack" class="carousel-track">
-          <div class="banner-card glass" data-link="https://t.me/Joiwi">
-            <span>Join our market <strong>@Joiwi</strong></span>
-            <span class="banner-arrow">→</span>
-          </div>
-          <div class="banner-card glass" data-link="https://t.me/itspaids">
-            <span>For more information go to <strong>@itspaids</strong></span>
-            <span class="banner-arrow">→</span>
-          </div>
-          <div class="banner-card glass" id="shareRefBanner">
-            <span>Share with your friends and earn Grams</span>
-            <span class="banner-arrow">↗</span>
-          </div>
+          <div class="banner-card glass" data-link="https://t.me/Joiwi"><span>Join our market <strong>@Joiwi</strong></span><span class="banner-arrow">→</span></div>
+          <div class="banner-card glass" data-link="https://t.me/itspaids"><span>For more information go to <strong>@itspaids</strong></span><span class="banner-arrow">→</span></div>
+          <div class="banner-card glass" id="shareRefBanner"><span>Share with your friends and earn Grams</span><span class="banner-arrow">↗</span></div>
         </div>
         <div class="carousel-dots" id="carouselDots">
           <span class="dot active"></span><span class="dot"></span><span class="dot"></span>
         </div>
       </div>
 
-      <!-- Live Price Ticker -->
       <div class="ticker-bar glass">
         <span>Gram Live Rate</span>
         <span id="gramPriceTicker">$2.420 <em class="tick-up">▲ +0.4%</em></span>
       </div>
 
-      <!-- Market Cards Grid -->
       <div class="market-grid">
         <button class="market-card glass" data-open-modal="starsModal">
           <div class="mc-icon">⭐</div>
           <div class="mc-title">Buy Stars</div>
           <div class="mc-price" id="starsLivePrice">0.0082 💎/★ <em class="tick-up">▲ 0.2%</em></div>
         </button>
-
         <button class="market-card glass" data-open-modal="premiumModal">
           <div class="mc-icon">👑</div>
           <div class="mc-title">Buy Premium</div>
           <div class="mc-price" id="premiumLivePrice">5.40 💎/3m <em class="tick-up">▲ 0.1%</em></div>
         </button>
-
-        <button class="market-card glass" id="openGiftsBtn">
-          <div class="mc-icon">🎁</div>
-          <div class="mc-title">NFT Gifts</div>
-          <div class="mc-sub">Getgems-style listings</div>
-        </button>
-
-        <button class="market-card glass" id="openUsernamesBtn">
-          <div class="mc-icon">@</div>
-          <div class="mc-title">NFT Usernames</div>
-          <div class="mc-sub">Browse & trade</div>
-        </button>
-
-        <button class="market-card glass span-2" id="openNumbersBtn">
-          <div class="mc-icon">+888</div>
-          <div class="mc-title">Anonymous Numbers</div>
-          <div class="mc-sub">Browse, list & buy Telegram +888 numbers in Grams</div>
-        </button>
+        <button class="market-card glass" id="openGiftsBtn"><div class="mc-icon">🎁</div><div class="mc-title">NFT Gifts</div><div class="mc-sub">Getgems-style listings</div></button>
+        <button class="market-card glass" id="openUsernamesBtn"><div class="mc-icon">@</div><div class="mc-title">NFT Usernames</div><div class="mc-sub">Browse & trade</div></button>
+        <button class="market-card glass span-2" id="openNumbersBtn"><div class="mc-icon">+888</div><div class="mc-title">Anonymous Numbers</div><div class="mc-sub">Browse, list & buy Telegram +888 numbers in Grams</div></button>
       </div>
 
       <div id="marketListingsBox" class="listings-box glass">
-        <div class="listings-head">
-          <strong id="listingsTitle">NFT Gifts</strong>
-          <span class="badge-soft" id="listingsCount">0</span>
-        </div>
+        <div class="listings-head"><strong id="listingsTitle">NFT Gifts</strong><span class="badge-soft" id="listingsCount">0</span></div>
         <div id="listingsContent" class="empty-state">No gifts listed yet</div>
       </div>
     </section>
 
-    <!-- TAB 2: GIVEAWAY -->
     <section id="tab-giveaway" class="tab-panel">
       <div class="panel-card glass">
         <h2>Create Giveaway</h2>
         <p class="muted">Add the bot as an <strong>Admin</strong> in your Telegram group(s) or channel(s) to publish across 2, 4, or 6+ chats simultaneously.</p>
-
         <label class="field-label">Select Connected Groups / Channels</label>
-        <div id="gwGroupList" class="chip-grid">
-          <span class="muted small">Add bot as admin to populate groups automatically.</span>
-        </div>
-
+        <div id="gwGroupList" class="chip-grid"><span class="muted small">Add bot as admin to populate groups automatically.</span></div>
         <label class="field-label">Giveaway Title</label>
         <input id="gwTitle" class="input" type="text" placeholder="Mega Holiday Drop" />
-
         <div class="row-2">
-          <div>
-            <label class="field-label">Prize</label>
-            <input id="gwPrize" class="input" type="text" placeholder="100 TON" />
-          </div>
-          <div>
-            <label class="field-label">Host (@handle)</label>
-            <input id="gwHost" class="input" type="text" placeholder="@Paidsmarkets" />
-          </div>
+          <div><label class="field-label">Prize</label><input id="gwPrize" class="input" type="text" placeholder="100 TON" /></div>
+          <div><label class="field-label">Host (@handle)</label><input id="gwHost" class="input" type="text" placeholder="@Paidsmarkets" /></div>
         </div>
-
         <div class="row-2">
-          <div>
-            <label class="field-label">Winners</label>
-            <input id="gwWinners" class="input" type="number" min="1" value="1" />
-          </div>
-          <div>
-            <label class="field-label">Duration (hours)</label>
-            <input id="gwDuration" class="input" type="number" min="1" value="24" />
-          </div>
+          <div><label class="field-label">Winners</label><input id="gwWinners" class="input" type="number" min="1" value="1" /></div>
+          <div><label class="field-label">Duration (hours)</label><input id="gwDuration" class="input" type="number" min="1" value="24" /></div>
         </div>
-
         <label class="field-label">Button Label</label>
         <input id="gwBtnLabel" class="input" type="text" value="Participate" />
-
         <label class="field-label">Optional Banner Image (leave empty for AI Banner)</label>
         <input id="gwImageInput" class="input file-input" type="file" accept="image/*" />
-
-        <div class="banner-preview-wrap">
-          <canvas id="gwBannerCanvas" width="1280" height="720"></canvas>
-        </div>
-
+        <div class="banner-preview-wrap"><canvas id="gwBannerCanvas" width="1280" height="720"></canvas></div>
         <button id="publishGwBtn" class="btn-primary full">Done — Publish Giveaway</button>
       </div>
 
-      <!-- Owner-only Manual Winner Override -->
       <div id="ownerOverrideCard" class="panel-card glass hidden">
         <h3>Owner Winner Override (@disturbor)</h3>
         <div class="row-2">
@@ -173,7 +116,6 @@
       </div>
     </section>
 
-    <!-- TAB 3: ALL -->
     <section id="tab-all" class="tab-panel">
       <div class="panel-card glass">
         <h2>All Features</h2>
@@ -188,13 +130,23 @@
           <button class="hub-tile glass" data-link="https://t.me/Paidsmarkets">🛒<span>@Paidsmarkets</span></button>
           <button class="hub-tile glass" data-link="https://t.me/Itspaids">ℹ️<span>@Itspaids</span></button>
         </div>
-        <div class="bank-banner">
-          <strong>@paidsbank</strong> — Bank opening in a few days!
+        <div class="bank-banner"><strong>@paidsbank</strong> — Bank opening in a few days!</div>
+      </div>
+
+      <!-- @disturbor History & Bot ON/OFF Kill-Switch -->
+      <div id="ownerHistoryPanel" class="panel-card glass hidden">
+        <div class="listings-head">
+          <h3>@disturbor History</h3>
+          <div class="power-row">
+            <span id="botPowerBadge" class="badge-soft">BOT: ON</span>
+            <button id="botOnBtn" class="power-btn on">ON</button>
+            <button id="botOffBtn" class="power-btn off">OFF</button>
+          </div>
         </div>
+        <div id="ownerHistoryList" class="empty-state">Loading history...</div>
       </div>
     </section>
 
-    <!-- TAB 4: NEW YEAR -->
     <section id="tab-newyear" class="tab-panel festive-panel">
       <canvas id="snowCanvas" class="snow-canvas"></canvas>
       <div class="tree-watermark">🎄</div>
@@ -203,7 +155,6 @@
         <p class="muted">Join Telegram group <a href="https://t.me/Joiwi">@Joiwi</a> or <a href="https://t.me/paidsmarkets">@paidsmarkets</a></p>
         <p class="muted">Official channel: <a href="https://t.me/Itspaids">@Itspaids</a></p>
         <p class="gratitude">Thanks for being a part of the Paids family! ❤️</p>
-
         <hr class="divider" />
         <h3>Anonymous Post to @joiwi</h3>
         <p class="muted small">Post your message anonymously — pay <strong id="anonFeeLabel">0.5</strong> Grams.</p>
@@ -213,11 +164,8 @@
       </div>
     </section>
 
-    <!-- TAB 5: STORAGE -->
     <section id="tab-storage" class="tab-panel">
-      <div class="bank-banner">
-        <strong>@paidsbank</strong> — Bank opening in a few days!
-      </div>
+      <div class="bank-banner"><strong>@paidsbank</strong> — Bank opening in a few days!</div>
       <div class="panel-card glass">
         <h2>My Storage</h2>
         <p class="muted">Send any NFT gift, username, or +888 link directly to the bot in DM to automatically import it into your Storage inventory.</p>
@@ -226,28 +174,18 @@
     </section>
   </main>
 
-  <!-- DEPOSIT MODAL -->
   <div id="depositModal" class="modal hidden">
     <div class="modal-card glass">
       <button class="modal-close" data-close-modal="depositModal">✕</button>
-      <div class="purse-anim">
-        <span class="coin c1">🪙</span>
-        <span class="coin c2">🪙</span>
-        <span class="coin c3">🪙</span>
-        <span class="purse">👛</span>
-      </div>
+      <div class="purse-anim"><span class="coin c1">🪙</span><span class="coin c2">🪙</span><span class="coin c3">🪙</span><span class="purse">👛</span></div>
       <h3>Deposit</h3>
-      <div class="input-with-icon">
-        <input id="depositAmount" class="input" type="number" step="0.01" min="0.01" placeholder="0.1" />
-        <span class="input-suffix">💎✨</span>
-      </div>
+      <div class="input-with-icon"><input id="depositAmount" class="input" type="number" step="0.01" min="0.01" placeholder="0.1" /><span class="input-suffix">💎✨</span></div>
       <div id="tonConnectMount" class="ton-mount"></div>
       <button id="topupBalanceBtn" class="btn-primary full">Topup Balance</button>
       <p class="muted tiny">Sends directly to <strong>Disturborme.ton</strong></p>
     </div>
   </div>
 
-  <!-- BUY STARS MODAL -->
   <div id="starsModal" class="modal hidden">
     <div class="modal-card glass">
       <button class="modal-close" data-close-modal="starsModal">✕</button>
@@ -261,7 +199,6 @@
     </div>
   </div>
 
-  <!-- BUY PREMIUM MODAL -->
   <div id="premiumModal" class="modal hidden">
     <div class="modal-card glass">
       <button class="modal-close" data-close-modal="premiumModal">✕</button>
@@ -278,28 +215,12 @@
     </div>
   </div>
 
-  <!-- BOTTOM NAV (5 TABS) -->
   <nav id="bottomNav" class="bottom-nav glass hidden">
-    <button class="nav-btn active" data-tab="market">
-      <span class="nav-icon grid-icon"><i></i><i></i><i></i><i></i></span>
-      <span>Market</span>
-    </button>
-    <button class="nav-btn" data-tab="giveaway">
-      <span class="nav-icon">🎁</span>
-      <span>Giveaway</span>
-    </button>
-    <button class="nav-btn" data-tab="all">
-      <span class="nav-icon">⊞</span>
-      <span>All</span>
-    </button>
-    <button class="nav-btn" data-tab="newyear">
-      <span class="nav-icon">🎄</span>
-      <span>New Year</span>
-    </button>
-    <button class="nav-btn" data-tab="storage">
-      <span class="nav-icon">📦</span>
-      <span>Storage</span>
-    </button>
+    <button class="nav-btn active" data-tab="market"><span class="nav-icon grid-icon"><i></i><i></i><i></i><i></i></span><span>Market</span></button>
+    <button class="nav-btn" data-tab="giveaway"><span class="nav-icon">🎁</span><span>Giveaway</span></button>
+    <button class="nav-btn" data-tab="all"><span class="nav-icon">⊞</span><span>All</span></button>
+    <button class="nav-btn" data-tab="newyear"><span class="nav-icon">🎄</span><span>New Year</span></button>
+    <button class="nav-btn" data-tab="storage"><span class="nav-icon">📦</span><span>Storage</span></button>
   </nav>
 
   <div id="toast" class="toast hidden"></div>
