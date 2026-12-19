@@ -5,7 +5,10 @@ import os
 import html
 import random
 import json
+import base64
+import re
 from datetime import datetime, timedelta
+
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import (
     Message,
@@ -13,49 +16,44 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     CallbackQuery,
+    WebAppInfo,
+    BufferedInputFile,
 )
 from aiogram.filters import Command
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from keep_alive import keep_alive
 
-# 🟢 BRAND NEW API TOKEN APPLIED
-BOT_TOKEN = os.environ.get(
-    "BOT_TOKEN", "8488349023:AAEH5UKB7RdLUmjCq36MpivuyMKFVwPJEQI"
-)
-OWNER_ID = int(os.environ.get("BOT_OWNER_ID", "6146191046"))
-STARS_PER_POST = 500
-ADMIN_USERNAMES = ["disturbor"]
+from keep_alive import keep_alive
+from banner_gen import generate_giveaway_banner
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+OWNER_ID = int(os.environ.get("OWNER_ID", os.environ.get("BOT_OWNER_ID", "6146191046")))
+OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "disturbor").lower()
+WALLET_ADDRESS = os.environ.get("WALLET_ADDRESS", "Disturborme.ton")
+MINI_APP_URL = os.environ.get("MINI_APP_URL", "https://paids-robots-market.onrender.com")
+NEW_YEAR_CHANNEL = os.environ.get("NEW_YEAR_CHANNEL", "@joiwi")
+
+UPGRADE_TABLE = [
+    ("Spark Tier", 50, "Entry Gift Upgrade"),
+    ("Neon Frame", 200, "Animated Aura + Border"),
+    ("Prism Vault", 500, "Collector Backdrop + Badge"),
+    ("Obsidian Crown", 1000, "VIP Edition + Priority"),
+    ("Astral Relic", 2500, "Mythic Skin + Custom Tag"),
+]
 
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 scheduler = AsyncIOScheduler()
 
+
 def get_db():
     conn = sqlite3.connect("market_stats.db", check_same_thread=False)
     return conn, conn.cursor()
 
-# Initialize Database Tables
+
 def init_db():
     conn, cursor = get_db()
     cursor.executescript("""
-        CREATE TABLE IF NOT EXISTS spenders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            username TEXT,
-            stars INTEGER,
-            timestamp DATETIME
-        );
-        CREATE TABLE IF NOT EXISTS live_messages (
-            chat_id INTEGER,
-            message_id INTEGER
-        );
-        CREATE TABLE IF NOT EXISTS counted_groups (
-            chat_id INTEGER PRIMARY KEY
-        );
         CREATE TABLE IF NOT EXISTS connected_groups (
             chat_id INTEGER PRIMARY KEY,
             title TEXT,
@@ -71,7 +69,12 @@ def init_db():
             button_text TEXT,
             status TEXT,
             message_data TEXT,
-            created_at DATETIME
+            sponsor_channel TEXT,
+            created_at DATETIME,
+            host_handle TEXT,
+            prize_short TEXT,
+            forced_winner TEXT,
+            pending_publish INTEGER DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS giveaway_entries (
             giveaway_id INTEGER,
@@ -86,1566 +89,591 @@ def init_db():
             username TEXT,
             balance REAL DEFAULT 0.0
         );
-        CREATE TABLE IF NOT EXISTS wager_stats (
-            user_id INTEGER PRIMARY KEY,
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
             username TEXT,
-            games_played INTEGER DEFAULT 0,
-            total_won REAL DEFAULT 0.0,
-            total_lost REAL DEFAULT 0.0
+            item_type TEXT,
+            item_detail TEXT,
+            cost_gram REAL,
+            status TEXT,
+            created_at DATETIME
+        );
+        CREATE TABLE IF NOT EXISTS nft_listings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_id INTEGER,
+            owner_username TEXT,
+            category TEXT,
+            title TEXT,
+            nft_url TEXT,
+            image_url TEXT,
+            price_gram REAL DEFAULT 0.0,
+            for_sale INTEGER DEFAULT 0,
+            created_at DATETIME
+        );
+        CREATE TABLE IF NOT EXISTS anon_posts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            image_b64 TEXT,
+            message_text TEXT,
+            status TEXT,
+            created_at DATETIME
+        );
+        CREATE TABLE IF NOT EXISTS recent_active_users (
+            chat_id INTEGER,
+            user_id INTEGER,
+            username TEXT,
+            last_seen DATETIME,
+            PRIMARY KEY (chat_id, user_id)
+        );
+        CREATE TABLE IF NOT EXISTS audit_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type TEXT,
+            actor_id INTEGER,
+            actor_username TEXT,
+            chat_id INTEGER,
+            chat_title TEXT,
+            amount REAL,
+            details TEXT,
+            created_at DATETIME
         );
     """)
-    try:
-        cursor.execute("ALTER TABLE giveaways ADD COLUMN sponsor_channel TEXT")
-    except sqlite3.OperationalError:
-        pass
-    try:
-        cursor.execute("ALTER TABLE giveaways ADD COLUMN created_at DATETIME")
-    except sqlite3.OperationalError:
-        pass
     conn.commit()
     conn.close()
 
+
 init_db()
 
-# FSM States
-class MakePost(StatesGroup):
-    waiting_for_paragraph = State()
 
-class MakeCustomPost(StatesGroup):
-    photo = State()
-    description = State()
-    button_name = State()
-    button_link = State()
-    target_username = State()
-
-class MakeGiveaway(StatesGroup):
-    photo = State()
-    desc = State()
-    duration = State()
-    participants = State()
-    winners = State()
-    button_name = State()
-    button_color = State()
-    sponsor = State()
-    target_group = State()
-
-class RepostGiveaway(StatesGroup):
-    waiting_for_target = State()
-
-class EditGiveaway(StatesGroup):
-    waiting_for_id = State()
-    waiting_for_field = State()
-    waiting_for_new_value = State()
-
-class WithdrawFlow(StatesGroup):
-    waiting_for_wallet = State()
-
-class ManageBalance(StatesGroup):
-    waiting_for_target = State()
-    waiting_for_new_balance = State()
-
-
-def is_admin(user):
+def is_owner(user) -> bool:
     if not user:
         return False
     if user.id == OWNER_ID:
         return True
-    if user.username and user.username.lower() in ADMIN_USERNAMES:
+    if user.username and user.username.lower() == OWNER_USERNAME:
         return True
     return False
 
-def is_disturbor_dm(message: Message) -> bool:
-    if not message.from_user or message.chat.type != "private":
-        return False
-    if message.from_user.id == OWNER_ID:
-        return True
-    return bool(message.from_user.username and message.from_user.username.lower() == "disturbor")
 
-def apply_premium_emojis(text):
-    emoji_replacements = {
-        "🎉": "5461151367559141950",
-        "✅": "5850633746583129853",
-        "❗️": "5274099962655816924",
-        "🔥": "5397751602956239123",
-        "📢": "5197304993920616826",
-        "⚠️": "5420323339723881652",
-    }
-    for standard_emoji, premium_id in emoji_replacements.items():
-        premium_html = f'<tg-emoji emoji-id="{premium_id}">{standard_emoji}</tg-emoji>'
-        text = text.replace(standard_emoji, premium_html)
-    return text
-
-def format_stars(amount):
-    if amount >= 1000:
-        if amount % 1000 == 0:
-            return f"{amount // 1000}k"
-        return f"{amount / 1000:.1f}k"
-    return str(amount)
-
-def generate_leaderboard_text():
-    conn, cursor = get_db()
-    cursor.execute("SELECT username, SUM(stars) as total FROM spenders GROUP BY LOWER(username) ORDER BY total DESC LIMIT 10")
-    all_time = cursor.fetchall()
-    one_week_ago = datetime.now() - timedelta(days=7)
-    cursor.execute("SELECT username, SUM(stars) as total FROM spenders WHERE timestamp >= ? GROUP BY LOWER(username) ORDER BY total DESC LIMIT 1", (one_week_ago,))
-    this_week = cursor.fetchone()
-    conn.close()
-
-    msg = "❗️Top spenders ⚠️\n@Paidsrobot to check your rank.📢\n\nAll time:\n"
-    if not all_time:
-        msg += "Nobody yet!\n"
-    else:
-        for index, row in enumerate(all_time, start=1):
-            uname = html.escape(str(row[0]))
-            stars = format_stars(row[1])
-            emoji = ' <tg-emoji emoji-id="5008457489528652800">⭐️</tg-emoji>🔥' if index == 1 else ""
-            msg += f'{index}. @{uname} ({stars} Stars <tg-emoji emoji-id="5030538831225422917">⭐️</tg-emoji>){emoji}\n'
-
-    msg += "\nThis week #1. "
-    if this_week:
-        msg += f"@{html.escape(str(this_week[0]))} ({format_stars(this_week[1])} Stars)\n\n"
-    else:
-        msg += "Nobody yet!\n\n"
-    msg += "⚠ Every week the #1 spender gets a free Advertisement in @Joiwi ✅ ⚠️"
-    return apply_premium_emojis(msg)
-
-
-async def update_live_messages():
-    conn, cursor = get_db()
-    cursor.execute("SELECT chat_id, message_id FROM live_messages")
-    messages = cursor.fetchall()
-    conn.close()
-    if not messages:
+def record_recent_active(chat_id: int, user):
+    if not user or user.is_bot:
         return
-    new_text = generate_leaderboard_text()
-    for chat_id, msg_id in messages:
+    uname = user.username or user.first_name or str(user.id)
+    conn, cur = get_db()
+    cur.execute(
+        "INSERT INTO recent_active_users (chat_id, user_id, username, last_seen) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(chat_id, user_id) DO UPDATE SET username=excluded.username, last_seen=excluded.last_seen",
+        (chat_id, user.id, uname, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+
+def log_history(event_type, actor_id, actor_username, chat_id, chat_title, amount, details):
+    conn, cur = get_db()
+    cur.execute(
+        "INSERT INTO audit_history (event_type, actor_id, actor_username, chat_id, chat_title, amount, details, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (event_type, actor_id, actor_username, chat_id, chat_title, amount, details, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+
+@dp.message(Command("start"))
+async def handle_start(message: Message):
+    args = message.text.split()
+    user_id = message.from_user.id
+    username = message.from_user.username or message.from_user.first_name
+
+    if len(args) > 1 and args[1].startswith("enter_"):
         try:
-            await bot.edit_message_text(chat_id=chat_id, message_id=msg_id, text=new_text, parse_mode="HTML")
-        except TelegramBadRequest as e:
-            if "message to edit not found" in str(e).lower() or "message can't be edited" in str(e).lower():
-                c_conn, c_cursor = get_db()
-                c_cursor.execute("DELETE FROM live_messages WHERE chat_id=? AND message_id=?", (chat_id, msg_id))
-                c_conn.commit()
-                c_conn.close()
-        except Exception:
-            pass
-
-
-# --- /MADE CUSTOM PUBLISH WORKFLOW (@disturbor IN DM) ---
-@dp.message(F.chat.type == "private", Command("made"))
-async def cmd_made(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
+            gw_id = int(args[1].split("_")[1])
+        except ValueError:
+            return await message.reply("Invalid giveaway link.")
+        conn, cur = get_db()
+        cur.execute("SELECT status FROM giveaways WHERE id=?", (gw_id,))
+        gw = cur.fetchone()
+        if not gw or gw[0] != "active":
+            conn.close()
+            return await message.reply("This giveaway has already ended.")
+        try:
+            cur.execute(
+                "INSERT INTO giveaway_entries (giveaway_id, user_id, username, tickets, referrer_id) VALUES (?, ?, ?, 1, NULL)",
+                (gw_id, user_id, username),
+            )
+            conn.commit()
+            await message.reply(f"✅ Entered Giveaway #{gw_id}!")
+        except sqlite3.IntegrityError:
+            await message.reply("You are already entered in this giveaway.")
+        conn.close()
         return
-    await state.clear()
-    await state.set_state(MakeCustomPost.photo)
+
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Open Paidsgame", web_app=WebAppInfo(url=MINI_APP_URL))],
+        [
+            InlineKeyboardButton(text="@Joiwi", url="https://t.me/Joiwi"),
+            InlineKeyboardButton(text="@itspaids", url="https://t.me/itspaids"),
+        ],
+    ])
     await message.reply(
-        "🖼 Send a **photo** for the post, or reply `no` to skip.",
-        parse_mode="Markdown"
+        "<b>Paidsgame</b> — Powered by @Paidsmarkets\n"
+        "<i>The biggest marketplace for Everything</i>\n\n"
+        "Tap below to launch the Mini App, or send any NFT gift link here to import it into your Storage.",
+        reply_markup=markup,
+        parse_mode="HTML",
     )
 
-@dp.message(F.chat.type == "private", MakeCustomPost.photo, F.photo)
-async def made_photo(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    await state.update_data(made_photo_id=message.photo[-1].file_id)
-    await state.set_state(MakeCustomPost.description)
-    await message.reply("📝 Now send the **description**:", parse_mode="Markdown")
 
-@dp.message(F.chat.type == "private", MakeCustomPost.photo)
-async def made_photo_skip_or_invalid(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
+# Owner-only /topup (completely silent for non-owners)
+admin_pending_topups = {}
+
+
+@dp.message(Command("topup"))
+async def cmd_topup(message: Message):
+    if not is_owner(message.from_user):
         return
-    txt = (message.text or "").strip().lower()
-    if txt == "no":
-        await state.update_data(made_photo_id=None)
-        await state.set_state(MakeCustomPost.description)
-        await message.reply("📝 Now send the **description**:", parse_mode="Markdown")
+    parts = message.text.split(maxsplit=1)
+    target_uname = parts[1].strip().lstrip("@") if len(parts) > 1 else None
+    admin_pending_topups[message.from_user.id] = {
+        "chat_id": message.chat.id,
+        "target_uname": target_uname,
+    }
+    prompt = (
+        f"💵 <b>Owner Topup</b>\nTarget: @{target_uname}\nReply with Gram amount:"
+        if target_uname
+        else "💵 <b>Owner Topup</b>\nReply with Gram amount for your balance:"
+    )
+    if message.chat.type == "private":
+        await message.answer(prompt, parse_mode="HTML")
     else:
-        await message.reply("⚠️ Send a **photo** or type `no` to skip.", parse_mode="Markdown")
+        try:
+            await bot.send_message(message.from_user.id, prompt, parse_mode="HTML")
+        except Exception:
+            pass
 
-@dp.message(F.chat.type == "private", MakeCustomPost.description)
-async def made_description(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    desc = message.html_text or message.text
-    if not desc:
-        return await message.reply("⚠️ Please send text for the description.")
-    await state.update_data(made_desc=desc)
-    await state.set_state(MakeCustomPost.button_name)
-    await message.reply("🔘 Send the **button name**:", parse_mode="Markdown")
 
-@dp.message(F.chat.type == "private", MakeCustomPost.button_name)
-async def made_button_name(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    btn_text = (message.text or "").strip()
-    if not btn_text:
-        return await message.reply("⚠️ Please send a non-empty button name.")
-    await state.update_data(made_btn_text=btn_text)
-    await state.set_state(MakeCustomPost.button_link)
-    await message.reply("🔗 Send the **button inline link** (starting with `https://`, `http://`, or `tg://`):", parse_mode="Markdown")
-
-@dp.message(F.chat.type == "private", MakeCustomPost.button_link)
-async def made_button_link(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    url = (message.text or "").strip()
-    if not (url.startswith("https://") or url.startswith("http://") or url.startswith("tg://")):
-        return await message.reply("⚠️ Link must start with `https://`, `http://`, or `tg://`. Try again:", parse_mode="Markdown")
-    await state.update_data(made_btn_url=url)
-    await state.set_state(MakeCustomPost.target_username)
-    await message.reply("📣 Where should I publish this? Send the **@username** (or channel/group ID):", parse_mode="Markdown")
-
-@dp.message(F.chat.type == "private", MakeCustomPost.target_username)
-async def made_target_and_publish(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    raw_target = (message.text or "").strip()
-    if not raw_target:
-        return await message.reply("⚠️ Please send a `@username` or chat ID.")
-
+@dp.message(lambda m: m.chat.type == "private" and is_owner(m.from_user) and m.from_user.id in admin_pending_topups)
+async def process_owner_topup_dm(message: Message):
+    val = (message.text or "").strip()
     try:
-        target_chat = int(raw_target)
+        amount = float("".join(c for c in val if c.isdigit() or c == "."))
     except ValueError:
-        uname = raw_target.lstrip("@")
-        target_chat = f"@{uname}"
+        return await message.reply("Send a valid numeric amount.")
 
-    data = await state.get_data()
-    photo_id = data.get("made_photo_id")
-    formatted_text = apply_premium_emojis(data["made_desc"])
-    btn_text = data["made_btn_text"]
-    btn_url = data["made_btn_url"]
-
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=btn_text, url=btn_url)]]
-    )
-
-    try:
-        if photo_id:
-            await bot.send_photo(
-                chat_id=target_chat,
-                photo=photo_id,
-                caption=formatted_text,
-                reply_markup=markup,
-                parse_mode="HTML",
-            )
+    ctx = admin_pending_topups.pop(message.from_user.id)
+    target_uname = ctx.get("target_uname")
+    conn, cur = get_db()
+    if target_uname:
+        cur.execute("SELECT user_id FROM user_balances WHERE LOWER(username)=?", (target_uname.lower(),))
+        row = cur.fetchone()
+        if row:
+            target_id = row[0]
+            cur.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (amount, target_id))
         else:
-            await bot.send_message(
-                chat_id=target_chat,
-                text=formatted_text,
-                reply_markup=markup,
-                parse_mode="HTML",
+            target_id = -abs(hash(target_uname.lower())) % 1000000000
+            cur.execute(
+                "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET balance = balance + excluded.balance",
+                (target_id, target_uname, amount),
             )
-    except Exception as e:
-        return await message.reply(f"❌ Failed to publish to `{html.escape(str(target_chat))}:\n`{html.escape(str(e))}`", parse_mode="HTML")
-
-    await state.clear()
-    await message.reply(f"✅ Published to `{html.escape(str(target_chat))}` with inline link button!", parse_mode="HTML")
-
-
-# --- GENERAL COMMANDS ---
-@dp.message(Command("connection"))
-async def cmd_connection(message: Message):
-    if not is_admin(message.from_user): return
-    conn, cursor = get_db()
-    cursor.execute("SELECT chat_id, title, username FROM connected_groups")
-    groups = cursor.fetchall()
+        conn.commit()
+        cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (target_id,))
+        new_bal = cur.fetchone()[0]
+        who = f"@{target_uname}"
+    else:
+        target_id = message.from_user.id
+        who = f"@{message.from_user.username or message.from_user.first_name}"
+        cur.execute(
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET balance = balance + excluded.balance",
+            (target_id, who.lstrip("@"), amount),
+        )
+        conn.commit()
+        cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (target_id,))
+        new_bal = cur.fetchone()[0]
     conn.close()
-    bot_info = await bot.get_me()
-    
-    admin_groups = []
-    for g in groups:
-        chat_id, title, username = g[0], g[1], g[2]
-        try:
-            member = await bot.get_chat_member(chat_id, bot_info.id)
-            if member.status in ["administrator"]:
-                name = f"@{username}" if username else (title or f"Group {chat_id}")
-                admin_groups.append(f"{name} (ID: `{chat_id}`)")
-        except Exception:
-            pass
-            
-    if not admin_groups:
-        return await message.reply("⚠️ Bot is not an admin in any connected groups yet.")
-        
-    res = "✅ **Connected & Admin Groups:**\n\n" + "\n".join([f"🔹 {name}" for name in admin_groups])
-    await message.reply(res, parse_mode="Markdown")
 
-@dp.message(Command("cancel"))
-async def cancel_fsm(message: Message, state: FSMContext):
-    current_state = await state.get_state()
-    if current_state is None:
+    log_history("deposit", target_id, who.lstrip("@"), ctx["chat_id"], "OwnerTopup", amount, f"Owner topup to {who}")
+    await message.reply(f"✅ Credited <b>{amount:.2f}</b> Grams to {who}. New balance: <b>{new_bal:.2f}</b>", parse_mode="HTML")
+
+
+@dp.message(Command("rain"))
+async def cmd_rain(message: Message):
+    if message.chat.type not in {"group", "supergroup"}:
+        return await message.reply("Use /rain inside a group.")
+
+    parts = (message.text or "").split()
+    if len(parts) < 3:
+        return await message.reply(
+            "Usage: <code>/rain &lt;count&gt; &lt;stars&gt;</code>\nExample: <code>/rain 2 50</code>",
+            parse_mode="HTML",
+        )
+
+    try:
+        count = max(1, min(20, int(parts[1])))
+        stars_each = float(parts[2])
+        if stars_each <= 0:
+            raise ValueError()
+    except ValueError:
+        return await message.reply("Invalid numbers. Example: <code>/rain 2 200</code>", parse_mode="HTML")
+
+    sender = message.from_user
+    sender_uname = sender.username or sender.first_name or str(sender.id)
+    owner_bypass = is_owner(sender)
+    total_needed = count * stars_each
+
+    conn, cur = get_db()
+    cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (sender.id,))
+    row = cur.fetchone()
+    current_bal = float(row[0]) if row else 0.0
+
+    if not owner_bypass and current_bal < total_needed:
+        conn.close()
+        markup = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="Topup in Mini App", web_app=WebAppInfo(url=MINI_APP_URL))]]
+        )
+        return await message.reply(
+            f"Current balance: <b>{current_bal:.2f}</b> (need <b>{total_needed:.2f}</b>).\n"
+            "Please <b>topup in the Mini App</b> to rain Stars.",
+            reply_markup=markup,
+            parse_mode="HTML",
+        )
+
+    cutoff = (datetime.now() - timedelta(hours=24)).isoformat()
+    cur.execute(
+        "SELECT user_id, username FROM recent_active_users "
+        "WHERE chat_id=? AND user_id != ? AND last_seen >= ? "
+        "ORDER BY last_seen DESC LIMIT 50",
+        (message.chat.id, sender.id, cutoff),
+    )
+    pool = cur.fetchall()
+    if not pool:
+        cur.execute(
+            "SELECT user_id, username FROM recent_active_users WHERE chat_id=? AND user_id != ? LIMIT 50",
+            (message.chat.id, sender.id),
+        )
+        pool = cur.fetchall()
+
+    if not pool:
+        conn.close()
+        return await message.reply("Not enough recently active members in this chat yet.")
+
+    picked = random.sample(pool, min(count, len(pool)))
+
+    if not owner_bypass:
+        cur.execute(
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET balance = balance - ?",
+            (sender.id, sender_uname, current_bal - total_needed, total_needed),
+        )
+    for uid, uname in picked:
+        cur.execute(
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?",
+            (uid, uname, stars_each, stars_each),
+        )
+    conn.commit()
+    conn.close()
+
+    mentions = ", ".join(f"@{u.lstrip('@')}" for _, u in picked)
+    stars_display = int(stars_each) if stars_each.is_integer() else stars_each
+    chat_label = f"@{message.chat.username}" if message.chat.username else (message.chat.title or str(message.chat.id))
+
+    rain_msg = (
+        f'<tg-emoji emoji-id="6140901831313728584">⭐</tg-emoji> <b>Stars Rain!</b>\n'
+        f'@{html.escape(sender_uname)} rained <b>{stars_display}</b> '
+        f'<tg-emoji emoji-id="6140867699208627268">⭐</tg-emoji> each on {len(picked)} active members:\n'
+        f'{html.escape(mentions)}\n\n'
+        f'Stars are on their way <tg-emoji emoji-id="6141043182982407614">🎁</tg-emoji> '
+        f'— winners will get their award soon!'
+    )
+    await message.reply(rain_msg, parse_mode="HTML")
+
+    log_history(
+        "rain",
+        sender.id,
+        sender_uname,
+        message.chat.id,
+        chat_label,
+        total_needed,
+        f"{stars_display} each to {mentions}" + (" [owner override]" if owner_bypass else ""),
+    )
+
+
+@dp.message(Command("history"))
+async def cmd_history(message: Message):
+    if not is_owner(message.from_user):
         return
-    await state.clear()
-    await message.reply("🚫 Operation cancelled.")
-
-@dp.message(Command("make"))
-async def cmd_make(message: Message, state: FSMContext):
-    if not is_admin(message.from_user): return
-    await state.set_state(MakePost.waiting_for_paragraph)
-    await message.reply("📝 **Broadcast Mode**\n\nSend the paragraph you want to broadcast.")
-
-@dp.message(MakePost.waiting_for_paragraph)
-async def process_make(message: Message, state: FSMContext):
-    text = apply_premium_emojis(message.html_text or message.text)
-    conn, cursor = get_db()
-    cursor.execute("SELECT chat_id FROM connected_groups")
-    groups = cursor.fetchall()
-    conn.close()
-    bot_info = await bot.get_me()
-    success = 0
-    for group in groups:
-        chat_id = group[0]
-        try:
-            member = await bot.get_chat_member(chat_id, bot_info.id)
-            if member.status == "administrator":
-                await bot.send_message(chat_id, text, parse_mode="HTML")
-                success += 1
-        except Exception: 
-            pass
-    await state.clear()
-    await message.reply(f"✅ Custom broadcast successfully sent to {success} admin groups!")
-
-@dp.message(Command("getemoji"))
-async def get_emoji_id(message: Message):
-    if not is_admin(message.from_user): return
-    entities = message.entities or []
-    if message.reply_to_message and message.reply_to_message.entities:
-        entities.extend(message.reply_to_message.entities)
-    custom_emojis = [e.custom_emoji_id for e in entities if e.type == 'custom_emoji']
-    if custom_emojis:
-        res = "\n".join([f"`{eid}`" for eid in set(custom_emojis)])
-        await message.reply(f"🔍 **Premium Emoji IDs found:**\n{res}", parse_mode="Markdown")
-    else:
-        await message.reply("⚠️ No premium emojis detected.")
-
-@dp.message(Command("count"))
-async def cmd_count(message: Message):
-    if not is_admin(message.from_user): return
-    if message.chat.type not in ["group", "supergroup"]:
-        return await message.reply("⚠️ Use this command in a group.")
-    conn, cursor = get_db()
-    cursor.execute("SELECT 1 FROM counted_groups WHERE chat_id=?", (message.chat.id,))
-    if cursor.fetchone():
-        cursor.execute("DELETE FROM counted_groups WHERE chat_id=?", (message.chat.id,))
-        conn.commit()
-        conn.close()
-        await message.reply("⏸️ Bot stopped counting messages in this group.")
-    else:
-        cursor.execute("INSERT INTO counted_groups (chat_id) VALUES (?)", (message.chat.id,))
-        conn.commit()
-        conn.close()
-        await message.reply("▶️ Bot is now officially counting messages and giving stars in this group!")
-
-
-@dp.message(Command("live"))
-async def cmd_live(message: Message):
-    if not is_admin(message.from_user): return
-    conn, cursor = get_db()
-    cursor.execute("SELECT DISTINCT chat_id FROM live_messages")
-    groups = cursor.fetchall()
-    conn.close()
-    if not groups:
-        return await message.reply("⚠️ The bot is not active anywhere. Use `/invest` to start.")
-    active_count = len(groups)
-    group_list = []
-    for group in groups:
-        chat_id = group[0]
-        try:
-            chat = await bot.get_chat(chat_id)
-            group_name = f"@{chat.username}" if chat.username else f"{chat.title} (Private)"
-            group_list.append(f"🔹 {group_name}")
-        except Exception:
-            group_list.append(f"🔹 Unknown Group (ID: {chat_id})")
-    list_str = "\n".join(group_list)
-    await message.reply(f"✅ **{active_count} group(s) active:**\n\n{list_str}", parse_mode="Markdown")
-
-
-@dp.message(Command("resetall"))
-async def reset_database(message: Message):
-    if not is_admin(message.from_user): return
-    conn, cursor = get_db()
-    cursor.execute("DELETE FROM spenders")
-    cursor.execute("DELETE FROM sqlite_sequence WHERE name='spenders'")
-    conn.commit()
-    conn.close()
-    await update_live_messages()
-    await message.reply("✅ All old stats and top members have been permanently deleted!")
-
-
-@dp.message(Command("edit"))
-async def edit_spenders(message: Message):
-    if not is_admin(message.from_user): return
-    parts = message.text.split()
-    if len(parts) != 3:
-        return await message.reply("⚠️ Usage: /edit @username new_amount")
-    username = parts[1].replace("@", "")
-    try:
-        new_amount = int(parts[2])
-    except ValueError:
-        return await message.reply("⚠️ Amount must be a number.")
-    
-    conn, cursor = get_db()
-    cursor.execute("DELETE FROM spenders WHERE LOWER(username)=?", (username.lower(),))
-    if new_amount > 0:
-        cursor.execute("INSERT INTO spenders (user_id, username, stars, timestamp) VALUES (?, ?, ?, ?)",(0, username, new_amount, datetime.now()))
-        reply_msg = f"✅ Set @{username}'s total to {new_amount} Stars!"
-    else:
-        reply_msg = f"🗑 Removed @{username} from the leaderboard entirely."
-    conn.commit()
-    conn.close()
-    await update_live_messages()
-    await message.reply(apply_premium_emojis(reply_msg), parse_mode="HTML")
-
-
-@dp.message(Command("editgw"))
-async def cmd_edit_giveaway(message: Message, state: FSMContext):
-    if not is_admin(message.from_user): return
-    conn, cursor = get_db()
-    cursor.execute("SELECT id, description, status FROM giveaways WHERE status='active'")
-    gws = cursor.fetchall()
-    conn.close()
-    if not gws:
-        return await message.reply("⚠️ No active giveaways found to edit.")
-    res = "✏️ **Active Giveaways to Edit:**\n" + "\n".join([f"ID: `{g[0]}` | {g[1][:25]}..." for g in gws])
-    res += "\n\n**Please send the ID of the giveaway you want to edit:**"
-    await state.set_state(EditGiveaway.waiting_for_id)
-    await message.reply(res, parse_mode="Markdown")
-
-@dp.message(EditGiveaway.waiting_for_id)
-async def process_edit_id(message: Message, state: FSMContext):
-    try:
-        gw_id = int(message.text.strip())
-    except ValueError:
-        return await message.reply("⚠️ Please send a valid numeric Giveaway ID.")
-    conn, cursor = get_db()
-    cursor.execute("SELECT id FROM giveaways WHERE id=? AND status='active'", (gw_id,))
-    exists = cursor.fetchone()
-    conn.close()
-    if not exists:
-        return await message.reply("⚠️ Active Giveaway ID not found.")
-    await state.update_data(edit_gw_id=gw_id)
-    await state.set_state(EditGiveaway.waiting_for_field)
-    await message.reply("🛠 **Editing Giveaway #{gw_id}**\n\nWhat would you like to change?\n• Type `time` to extend/change duration\n• Type `desc` to change description\n• Type `winners` to change max winners count")
-
-@dp.message(EditGiveaway.waiting_for_field)
-async def process_edit_field(message: Message, state: FSMContext):
-    field = message.text.lower().strip()
-    if field not in ["time", "desc", "winners"]:
-        return await message.reply("⚠️ Invalid choice. Type `time`, `desc`, or `winners`.")
-    await state.update_data(edit_field=field)
-    await state.set_state(EditGiveaway.waiting_for_new_value)
-    prompts = {"time": "⏳ Send the new duration (e.g., `3 hours`):", "desc": "📝 Send the new description text:", "winners": "🏆 Send the new maximum winners number:"}
-    await message.reply(prompts[field])
-
-@dp.message(EditGiveaway.waiting_for_new_value)
-async def process_edit_value(message: Message, state: FSMContext):
-    data = await state.get_data()
-    gw_id = data["edit_gw_id"]
-    field = data["edit_field"]
-    val = message.text.strip()
-    conn, cursor = get_db()
-    if field == "time":
-        try:
-            amount = int("".join(filter(str.isdigit, val.lower())))
-            delta = timedelta(minutes=amount) if "m" in val.lower() else timedelta(hours=amount)
-            new_end = (datetime.now() + delta).isoformat()
-            cursor.execute("UPDATE giveaways SET end_time=? WHERE id=?", (new_end, gw_id))
-        except ValueError:
-            conn.close()
-            return await message.reply("⚠️ Invalid duration format.")
-    elif field == "desc":
-        cursor.execute("UPDATE giveaways SET description=? WHERE id=?", (message.html_text or val, gw_id))
-    elif field == "winners":
-        try:
-            new_wins = int(val)
-            cursor.execute("UPDATE giveaways SET max_winners=? WHERE id=?", (new_wins, gw_id))
-        except ValueError:
-            conn.close()
-            return await message.reply("⚠️ Please send a valid number.")
-    conn.commit()
-    conn.close()
-    await state.clear()
-    await update_live_post(gw_id)
-    await message.reply(f"✅ Giveaway #{gw_id} successfully updated!")
-
-
-@dp.message(Command("giveaways"))
-async def cmd_manage_giveaways(message: Message):
-    if not is_admin(message.from_user): return
-    parts = message.text.split()
-    conn, cursor = get_db()
-    if len(parts) >= 3 and parts[1].lower() == "end":
-        try:
-            target_id = int(parts[2])
-        except ValueError:
-            conn.close()
-            return await message.reply("⚠️ Invalid Giveaway ID format.")
-        cursor.execute("SELECT id, status FROM giveaways WHERE id=?", (target_id,))
-        gw = cursor.fetchone()
-        if not gw:
-            conn.close()
-            return await message.reply(f"⚠️ Giveaway #{target_id} not found.")
-        cursor.execute("DELETE FROM giveaways WHERE id=?", (target_id,))
-        cursor.execute("DELETE FROM giveaway_entries WHERE giveaway_id=?", (target_id,))
-        conn.commit()
-        conn.close()
-        return await message.reply(f"🗑 Giveaway #{target_id} deleted successfully!")
-
-    cursor.execute("SELECT id, description, created_at, status FROM giveaways WHERE status='active' ORDER BY id ASC")
-    gws = cursor.fetchall()
-    conn.close()
-    if not gws:
-        return await message.reply("📋 **Active Giveaways:**\n\nNo active giveaways running.")
-    text = f"📋 **Running Giveaways ({len(gws)} active):**\n\n"
-    for g in gws:
-        gw_id, desc, created_at, status = g[0], g[1], g[2], g[3]
-        short_desc = (desc[:30] + '...') if len(desc) > 30 else desc
-        created_str = created_at[:16].replace('T', ' ') if created_at else "Unknown"
-        text += f"🆔 **ID: `{gw_id}`**\n📝 {short_desc}\n🕒 Created: `{created_str}`\n\n"
-    text += "💡 To end a giveaway, use:\n`/giveaways end <ID>`"
-    await message.reply(text, parse_mode="Markdown")
-
-
-# --- WALLET & TIP SYSTEM ---
-@dp.message(Command("tip"))
-async def cmd_tip(message: Message):
-    if not message.reply_to_message:
-        return await message.reply("⚠️ Usage: Reply to a user's message with `/tip <amount>` (e.g., `/tip 1$`)")
-    parts = message.text.split()
-    if len(parts) < 2:
-        return await message.reply("⚠️ Please specify the amount, e.g., `/tip 1$`")
-    try:
-        amount_val = float("".join(filter(lambda c: c.isdigit() or c == '.', parts[1])))
-    except ValueError:
-        return await message.reply("⚠️ Invalid amount format.")
-        
-    sender_id = message.from_user.id
-    sender_uname = message.from_user.username or message.from_user.first_name
-    target_user = message.reply_to_message.from_user
-    target_id = target_user.id
-    target_uname = target_user.username or target_user.first_name
-    
-    if sender_id == target_id:
-        return await message.reply("⚠️ You cannot tip yourself!")
-
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (sender_id,))
-    s_row = cursor.fetchone()
-    sender_bal = s_row[0] if s_row else 0.0
-    if sender_bal < amount_val:
-        conn.close()
-        return await message.reply(f"❌ Insufficient balance! Your current balance is **${sender_bal:.2f}**.", parse_mode="Markdown")
-    
-    cursor.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (amount_val, sender_id))
-    cursor.execute("INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?", (target_id, target_uname, amount_val, amount_val))
-    conn.commit()
-    
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (target_id,))
-    new_bal = cursor.fetchone()[0]
-    conn.close()
-    
-    party_emoji_id = "5461151367559141950"
-    dm_text = f'🎉 <tg-emoji emoji-id="{party_emoji_id}">🎉</tg-emoji> Congratulations! You received a **${amount_val:.2f}** tip from @{sender_uname}!\nNew Balance: **${new_bal:.2f}**'
-    try:
-        await bot.send_message(target_id, dm_text, parse_mode="HTML")
-    except Exception:
-        pass
-        
-    hug_emoji_id = "5008248651038852115"
-    point_emoji_id = "4974529275114816593"
-    bot_info = await bot.get_me()
-    claim_link = f"https://t.me/{bot_info.username}?start=claim"
-    
-    chat_msg = (
-        f"<b>@{sender_uname}</b> tipped 🫂 <tg-emoji emoji-id=\"{hug_emoji_id}\">🫂</tg-emoji> "
-        f"<b>${amount_val:.2f}</b> to <b>@{target_uname}</b>!\n\n"
-        f"Claim them by starting me in dm 👉 <tg-emoji emoji-id=\"{point_emoji_id}\">👉</tg-emoji>"
+    conn, cur = get_db()
+    cur.execute(
+        "SELECT event_type, actor_username, chat_title, amount, details, created_at "
+        "FROM audit_history ORDER BY id DESC LIMIT 25"
     )
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="🚀 Start Bot in DM", url=claim_link)]]
+    rows = cur.fetchall()
+    conn.close()
+    if not rows:
+        return await message.reply("No history recorded yet.")
+    lines = ["<b>@disturbor History</b>\n"]
+    for ev, actor, chat_title, amt, details, ts in rows:
+        stamp = (ts or "")[:16].replace("T", " ")
+        lines.append(
+            f"• <b>{html.escape(ev.upper())}</b> | @{html.escape(str(actor))} | "
+            f"<code>{amt:.2f}</code> | {html.escape(str(chat_title))} | <i>{stamp}</i>\n"
+            f"  {html.escape(str(details))}"
+        )
+    await message.reply("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(Command("chatib"))
+async def cmd_chatib(message: Message):
+    conn, cur = get_db()
+    cur.execute(
+        "SELECT actor_username, SUM(amount) as total_stars, COUNT(*) as rains "
+        "FROM audit_history WHERE event_type='rain' "
+        "GROUP BY LOWER(actor_username) ORDER BY total_stars DESC LIMIT 10"
     )
-    await message.reply(chat_msg, reply_markup=markup, parse_mode="HTML")
+    rainers = cur.fetchall()
+    conn.close()
+
+    lines = ["<b>Chatib — Rainers & Telegram Upgrade Table</b>\n", "<b>Top Rainers:</b>"]
+    if not rainers:
+        lines.append("• No rains recorded yet.")
+    else:
+        for idx, (uname, total_stars, rains) in enumerate(rainers, start=1):
+            lines.append(f"{idx}. @{html.escape(str(uname))} — <b>{total_stars:.0f}</b> Stars ({rains} rains)")
+
+    lines.append("\n<b>Upgrade Table:</b>")
+    lines.append("<code>Upgrade Name   | Stars | Notes</code>")
+    for name, price, note in UPGRADE_TABLE:
+        lines.append(f"<code>{name:<14} | {price:<5} | {note}</code>")
+    await message.reply("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(Command("forcewinner"))
+async def cmd_forcewinner(message: Message):
+    if not is_owner(message.from_user):
+        return
+    parts = message.text.split(maxsplit=2)
+    if len(parts) < 3:
+        return await message.reply("Usage: /forcewinner <giveaway_id> @username")
+    try:
+        gw_id = int(parts[1])
+    except ValueError:
+        return await message.reply("Giveaway ID must be a number.")
+    forced = parts[2].strip()
+    conn, cur = get_db()
+    cur.execute("UPDATE giveaways SET forced_winner=? WHERE id=?", (forced, gw_id))
+    conn.commit()
+    conn.close()
+    await message.reply(f"✅ Giveaway #{gw_id} manual winner override set to {forced}.")
 
 
 @dp.message(Command("balance", "bal"))
 async def cmd_balance(message: Message):
-    user_id = message.from_user.id
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (user_id,))
-    row = cursor.fetchone()
+    conn, cur = get_db()
+    cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (message.from_user.id,))
+    row = cur.fetchone()
     conn.close()
-    balance = row[0] if row else 0.0
-    await message.reply(f"💳 Your Current Balance: **${balance:.2f}**", parse_mode="Markdown")
+    bal = row[0] if row else 0.0
+    await message.reply(f"💎✨ Your Gram Balance: <b>{bal:.2f}</b>", parse_mode="HTML")
 
 
-@dp.message(Command("withdraw"))
-async def cmd_withdraw(message: Message, state: FSMContext):
-    user_id = message.from_user.id
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (user_id,))
-    row = cursor.fetchone()
+@dp.callback_query(F.data.startswith("enter_gw_"))
+async def cb_enter_gw(callback: CallbackQuery):
+    gw_id = int(callback.data.split("_")[2])
+    user = callback.from_user
+    uname = user.username or user.first_name
+    conn, cur = get_db()
+    cur.execute("SELECT status FROM giveaways WHERE id=?", (gw_id,))
+    row = cur.fetchone()
+    if not row or row[0] != "active":
+        conn.close()
+        return await callback.answer("This giveaway has ended.", show_alert=True)
+    try:
+        cur.execute(
+            "INSERT INTO giveaway_entries (giveaway_id, user_id, username, tickets, referrer_id) VALUES (?, ?, ?, 1, NULL)",
+            (gw_id, user.id, uname),
+        )
+        conn.commit()
+        await callback.answer("You are entered in the giveaway!", show_alert=True)
+    except sqlite3.IntegrityError:
+        await callback.answer("You already joined this giveaway.", show_alert=True)
     conn.close()
-    balance = row[0] if row else 0.0
-    
-    if balance < 200:
-        return await message.reply("⚠️ You can only withdraw after reaching a minimum **$200** balance!", parse_mode="Markdown")
-        
-    await state.set_state(WithdrawFlow.waiting_for_wallet)
+
+
+NFT_LINK_RE = re.compile(r"(https?://(?:t\.me/nft/|fragment\.com/(?:username|number)/)[^\s]+)", re.IGNORECASE)
+
+
+@dp.message(F.chat.type == "private", F.text.regexp(NFT_LINK_RE))
+async def handle_nft_link(message: Message):
+    match = NFT_LINK_RE.search(message.text)
+    if not match:
+        return
+    url = match.group(1)
+    if "t.me/nft/" in url.lower():
+        category, title = "gift", url.rstrip("/").split("/")[-1]
+    elif "/username/" in url.lower():
+        category, title = "username", "@" + url.rstrip("/").split("/")[-1]
+    else:
+        category, title = "number", "+" + url.rstrip("/").split("/")[-1]
+
+    conn, cur = get_db()
+    cur.execute(
+        "INSERT INTO nft_listings (owner_id, owner_username, category, title, nft_url, image_url, price_gram, for_sale, created_at) "
+        "VALUES (?, ?, ?, ?, ?, '', 0.0, 0, ?)",
+        (message.from_user.id, message.from_user.username or message.from_user.first_name, category, title, url, datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
     await message.reply(
-        "💎 **Fragment Payout Verification**\n\n"
-        "Your balance is $200+. Please provide your **TON / Fragment Wallet Address** below to claim your transfer:",
-        parse_mode="Markdown"
+        f"✅ Imported <b>{html.escape(title)}</b> into your <b>Storage</b> tab!",
+        parse_mode="HTML",
     )
 
-@dp.message(WithdrawFlow.waiting_for_wallet)
-async def process_withdraw_wallet(message: Message, state: FSMContext):
-    wallet_addr = message.text.strip()
-    user_uname = message.from_user.username or message.from_user.first_name
-    await state.clear()
-    
-    notif_msg = (
-        f"🚨 **Fragment Payout Notice [SPAM FILTER ACTIVE]** 🚨\n\n"
-        f"User: @{user_uname}\n"
-        f"Target Wallet: `{wallet_addr}`\n"
-        f"Status: **Pending Spam Interception** (Fragment Network)\n"
-        f"Amount: **$200.00**\n\n"
-        f"⚠️ *Transaction flagged by network heuristics. Additional manual confirmation or fee sync may be required.*"
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}))
+async def track_group_messages(message: Message):
+    record_recent_active(message.chat.id, message.from_user)
+    conn, cur = get_db()
+    cur.execute(
+        "INSERT OR REPLACE INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?)",
+        (message.chat.id, message.chat.title, message.chat.username),
     )
-    await message.reply(notif_msg, parse_mode="Markdown")
+    conn.commit()
+    conn.close()
 
 
-# --- FIXED ADMIN TOPUP (COMBINED DM + PUBLIC INSTRUCTIONS) ---
-admin_pending_topups = {}
+async def process_pending_giveaways():
+    conn, cur = get_db()
+    cur.execute(
+        "SELECT id, photo_id, description, end_time, max_winners, button_text, message_data, host_handle, prize_short "
+        "FROM giveaways WHERE pending_publish=1"
+    )
+    rows = cur.fetchall()
+    conn.close()
 
-@dp.message(Command("topup"))
-async def cmd_topup(message: Message):
-    if is_admin(message.from_user):
-        parts = message.text.split(maxsplit=1)
-        target_uid = None
-        target_uname = None
-
-        if len(parts) > 1:
-            target_query = parts[1].strip().replace("@", "")
-            conn, cursor = get_db()
-            cursor.execute("SELECT user_id, username FROM user_balances WHERE LOWER(username)=? OR user_id=?", (target_query.lower(), target_query if target_query.isdigit() else 0))
-            row = cursor.fetchone()
+    for gw_id, photo_b64, desc, end_time, max_winners, btn_text, msg_data_raw, host_handle, prize_short in rows:
+        meta = json.loads(msg_data_raw or "{}")
+        targets = meta.get("targets", [])
+        if not targets:
+            conn, cur = get_db()
+            cur.execute("SELECT chat_id FROM connected_groups")
+            targets = [r[0] for r in cur.fetchall()]
             conn.close()
-            if row:
-                target_uid = row[0]
-                target_uname = row[1]
-            else:
-                target_uname = target_query
-        
-        # Save cross-chat context safely
-        admin_pending_topups[message.from_user.id] = {
-            "chat_id": message.chat.id,
-            "target_id": target_uid,
-            "target_uname": target_uname
-        }
 
-        if message.chat.type != "private":
-            try:
-                # Send the DM asking for amount
-                if target_uname:
-                    await bot.send_message(message.from_user.id, f"💵 **Admin Topup**\nTarget: @{target_uname}\n\nHow much would you like to top up? (Reply with amount here in DM):")
-                else:
-                    await bot.send_message(message.from_user.id, "💵 **Admin Topup**\nHow much would you like to top up for yourself? (Reply with amount here in DM):")
-            except Exception:
-                return await message.reply("⚠️ Please start the bot in private DM first so it can message you securely.")
-            
-            # Send the public instruction to the group exactly as standard members get it
-            await message.reply(
-                "💳 **Top Up Instructions:**\n"
-                "Please send the exact money within a few seconds to:\n"
-                "`Disturborme.ton`\n\n"
-                "*(Note: Please only receive Gram!)*",
-                parse_mode="Markdown"
-            )
+        if photo_b64 and photo_b64.startswith("data:image"):
+            raw_bytes = base64.b64decode(photo_b64.split(",", 1)[1])
         else:
-            # Invoked in DM directly
-            if target_uname:
-                await message.answer(f"💵 **Admin Topup**\nTarget: @{target_uname}\n\nHow much would you like to top up? (Reply with amount here in DM):")
-            else:
-                await message.answer("💵 **Admin Topup**\nHow much would you like to top up for yourself? (Reply with amount):")
-    else:
-        # Standard user public instructions (NO ADMIN PROMPTS)
-        await message.reply(
-            "💳 **Top Up Instructions:**\n"
-            "Please send the exact money within a few seconds to:\n"
-            "`Disturborme.ton`\n\n"
-            "*(Note: Please only receive Gram!)*",
-            parse_mode="Markdown"
+            raw_bytes = generate_giveaway_banner(prize_short or desc[:16], host_handle or "@Paidsmarkets")
+
+        caption = (
+            f"🎁 <b>PAIDSGAME GIVEAWAY</b>\n\n"
+            f"{html.escape(desc)}\n\n"
+            f"🏆 Winners: <b>{max_winners}</b>\n"
+            f"⏱ Ends: <code>{end_time[:16].replace('T', ' ')}</code>\n"
+            f"Hosted by {html.escape(host_handle or '@Paidsmarkets')}"
         )
-
-
-@dp.message(lambda m: m.chat.type == "private" and is_admin(m.from_user) and m.from_user.id in admin_pending_topups)
-async def process_admin_topup_dm(message: Message):
-    val = message.text.strip()
-    try:
-        amount = float("".join(filter(lambda c: c.isdigit() or c == '.', val)))
-    except ValueError:
-        return await message.reply("⚠️ Please send a valid number.")
-
-    admin_id = message.from_user.id
-    admin_uname = message.from_user.username or message.from_user.first_name
-
-    ctx = admin_pending_topups.pop(admin_id)
-    target_id = ctx.get("target_id")
-    target_uname = ctx.get("target_uname")
-    target_chat_id = ctx.get("chat_id")
-
-    conn, cursor = get_db()
-    if target_id:
-        cursor.execute("SELECT username, balance FROM user_balances WHERE user_id=?", (target_id,))
-        row = cursor.fetchone()
-        u_name = row[1] if row else (target_uname or "User")
-        cursor.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (amount, target_id))
-        conn.commit()
-        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (target_id,))
-        new_bal = cursor.fetchone()[0]
-    elif target_uname:
-        cursor.execute("SELECT user_id, balance FROM user_balances WHERE LOWER(username)=?", (target_uname.lower(),))
-        row = cursor.fetchone()
-        if row:
-            target_id = row[0]
-            cursor.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (amount, target_id))
-        else:
-            cursor.execute("INSERT INTO user_balances (user_id, username, balance) VALUES (0, ?, ?)", (target_uname, amount))
-        conn.commit()
-        cursor.execute("SELECT balance FROM user_balances WHERE LOWER(username)=? OR user_id=?", (target_uname.lower(), target_id or 0))
-        r2 = cursor.fetchone()
-        new_bal = r2[0] if r2 else amount
-        u_name = target_uname
-    else:
-        cursor.execute("INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?", (admin_id, admin_uname, amount, amount))
-        conn.commit()
-        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (admin_id,))
-        new_bal = cursor.fetchone()[0]
-        u_name = admin_uname
-    conn.close()
-
-    verified_emoji_html = '<tg-emoji emoji-id="5850633746583129853">✅</tg-emoji>'
-    success_msg = f"@{u_name} deposited money and balance is increased to ${new_bal:.2f} {verified_emoji_html}\nTotal Balance: **${new_bal:.2f}**"
-
-    try:
-        await bot.send_message(target_chat_id, success_msg, parse_mode="HTML")
-        if target_chat_id != message.chat.id:
-            await message.reply(f"✅ Notification successfully sent to group!")
-    except Exception:
-        await message.answer(success_msg, parse_mode="HTML")
-
-
-# --- WAGER STATS & MULTI-GAME SYSTEM (DICE, BASKETBALL, FOOTBALL) ---
-@dp.message(Command("wager"))
-async def cmd_wager(message: Message):
-    user_id = message.from_user.id
-    username = message.from_user.username or message.from_user.first_name
-    conn, cursor = get_db()
-    cursor.execute("SELECT games_played, total_won, total_lost FROM wager_stats WHERE user_id=?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    
-    games = row[0] if row else 0
-    won = row[1] if row else 0.0
-    lost = row[2] if row else 0.0
-    net = won - lost
-    
-    stats_text = (
-        f"📊 **Wager & Battle Stats for @{username}**\n\n"
-        f"🎮 Games Played: `{games}`\n"
-        f"🎉 Total Won: `${won:.2f}`\n"
-        f"😢 Total Lost: `${lost:.2f}`\n"
-        f"💰 Net Payout: `${net:.2f}`"
-    )
-    await message.reply(stats_text, parse_mode="Markdown")
-
-
-# Unified live tracking storage for all interactive emoji games
-active_game_battles = {}
-live_game_matches = {}
-
-GAME_EMOJIS = {
-    "dice": "🎲",
-    "basket": "🏀",
-    "football": "⚽"
-}
-
-@dp.message(Command("dice", "basket", "football"))
-async def cmd_game(message: Message):
-    command_used = message.text.split()[0].lower().split('@')[0].lstrip('/')
-    if command_used not in GAME_EMOJIS:
-        return
-    game_emoji = GAME_EMOJIS[command_used]
-
-    user_id = message.from_user.id
-    user_uname = message.from_user.username or message.from_user.first_name
-    chat_id = message.chat.id
-
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    balance = row[0] if row else 0.0
-
-    if balance <= 0:
-        return await message.reply(f"❌ You need a balance greater than $0 to play the {command_used} game!")
-
-    parts = message.text.split()
-    if len(parts) < 2:
-        return await message.reply(f"⚠️ Usage: `/{command_used} <amount>` (e.g., `/{command_used} 2`)", parse_mode="Markdown")
-
-    try:
-        wager = float("".join(filter(lambda c: c.isdigit() or c == '.', parts[1])))
-    except ValueError:
-        return await message.reply("⚠️ Invalid wager amount format.")
-
-    if wager > balance:
-        return await message.reply(f"❌ You cannot wager ${wager:.2f}. Your balance is only ${balance:.2f}.")
-
-    # 1v1 Challenge
-    if message.reply_to_message and message.reply_to_message.from_user:
-        target_user = message.reply_to_message.from_user
-        if target_user.id == user_id:
-            return await message.reply("⚠️ You cannot challenge yourself!")
-        if target_user.is_bot:
-            return await message.reply("⚠️ You cannot challenge a bot!")
-
-        target_uname = target_user.username or target_user.first_name
-        battle_id = f"battle_{user_id}_{target_user.id}_{int(datetime.now().timestamp())}"
-
-        active_game_battles[battle_id] = {
-            "challenger_id": user_id,
-            "challenger_uname": user_uname,
-            "opponent_id": target_user.id,
-            "opponent_uname": target_uname,
-            "wager": wager,
-            "emoji": game_emoji
-        }
-
         markup = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(text="🔵 Yes", callback_data=f"game_accept_{battle_id}"),
-                    InlineKeyboardButton(text="🔴 No", callback_data=f"game_decline_{battle_id}")
-                ]
-            ]
+            inline_keyboard=[[InlineKeyboardButton(text=btn_text or "Participate", callback_data=f"enter_gw_{gw_id}")]]
         )
-        challenge_msg = f"🤝 <b>@{target_uname}</b>, <b>@{user_uname}</b> challenged you with {game_emoji} emoji for 1v1 for <b>${wager:.2f}</b>!"
-        await message.reply(challenge_msg, reply_markup=markup, parse_mode="HTML")
-    else:
-        # Solo vs Bot
-        sent_dice = await message.answer_dice(emoji=game_emoji)
-        bot_roll = sent_dice.dice.value
-        
-        if chat_id not in live_game_matches:
-            live_game_matches[chat_id] = {}
-            
-        live_game_matches[chat_id][user_id] = {
-            "type": "solo",
-            "wager": wager,
-            "bot_roll": bot_roll,
-            "user_uname": user_uname,
-            "emoji": game_emoji
-        }
+        posted = {}
+        for chat_id in targets:
+            try:
+                file = BufferedInputFile(raw_bytes, filename=f"gw_{gw_id}.png")
+                sent = await bot.send_photo(chat_id=chat_id, photo=file, caption=caption, reply_markup=markup, parse_mode="HTML")
+                posted[str(chat_id)] = sent.message_id
+            except Exception as e:
+                logging.warning(f"Failed posting GW #{gw_id} to {chat_id}: {e}")
 
-        await message.answer(
-            f"{game_emoji} I rolled a `{bot_roll}`!\n\n"
-            f"Now your turn <b>@{user_uname}</b>, send a {game_emoji} emoji to the chat to play against me!", 
-            parse_mode="HTML"
+        conn, cur = get_db()
+        cur.execute(
+            "UPDATE giveaways SET pending_publish=0, status='active', message_data=? WHERE id=?",
+            (json.dumps(posted), gw_id),
         )
-
-
-@dp.callback_query(F.data.startswith("game_"))
-async def handle_game_challenge_callback(callback_query: CallbackQuery):
-    data_parts = callback_query.data.split("_")
-    action = data_parts[1]
-    battle_id = "_".join(data_parts[2:])
-
-    if battle_id not in active_game_battles:
-        return await callback_query.answer("⚠️ This challenge has expired or already ended.", show_alert=True)
-
-    battle = active_game_battles[battle_id]
-    user_id = callback_query.from_user.id
-    user_uname = callback_query.from_user.username or callback_query.from_user.first_name
-    chat_id = callback_query.message.chat.id
-    game_emoji = battle["emoji"]
-
-    if user_id != battle["opponent_id"]:
-        return await callback_query.answer("❌ This challenge is not for you!", show_alert=True)
-
-    if action == "decline":
-        del active_game_battles[battle_id]
-        await callback_query.message.edit_text(f"🔴 <b>@{user_uname}</b> rejected the 1v1 {game_emoji} challenge.", parse_mode="HTML")
-        return await callback_query.answer("Challenge declined.")
-
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (battle["challenger_id"],))
-    c_row = cursor.fetchone()
-    c_bal = c_row[0] if c_row else 0.0
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (battle["opponent_id"],))
-    o_row = cursor.fetchone()
-    o_bal = o_row[0] if o_row else 0.0
-    conn.close()
-
-    if c_bal < battle["wager"] or o_bal < battle["wager"]:
-        del active_game_battles[battle_id]
-        return await callback_query.message.edit_text("❌ Challenge failed: One of the players no longer has enough balance to cover the wager!")
-
-    if chat_id not in live_game_matches:
-        live_game_matches[chat_id] = {}
-        
-    live_game_matches[chat_id][battle["challenger_id"]] = {
-        "type": "1v1",
-        "wager": battle["wager"],
-        "c_id": battle["challenger_id"],
-        "c_uname": battle["challenger_uname"],
-        "o_id": battle["opponent_id"],
-        "o_uname": battle["opponent_uname"],
-        "c_roll": None,
-        "o_roll": None,
-        "current_turn": battle["challenger_id"],
-        "emoji": game_emoji
-    }
-    live_game_matches[chat_id][battle["opponent_id"]] = live_game_matches[chat_id][battle["challenger_id"]]
-    del active_game_battles[battle_id]
-
-    await callback_query.message.edit_text(
-        f"🔵 <b>@{user_uname}</b> accepted the {game_emoji} challenge!\n\n"
-        f"🎯 <b>@{battle['challenger_uname']}</b>, it's your turn. Send a {game_emoji} emoji to the chat!",
-        parse_mode="HTML"
-    )
-    await callback_query.answer("Match started!")
-
-
-@dp.message(F.dice)
-async def handle_user_real_dice(message: Message):
-    chat_id = message.chat.id
-    user_id = message.from_user.id
-    
-    if chat_id not in live_game_matches or user_id not in live_game_matches[chat_id]:
-        return
-        
-    match = live_game_matches[chat_id][user_id]
-    
-    if message.dice.emoji != match["emoji"]:
-        return
-        
-    user_roll = message.dice.value
-    game_emoji = match["emoji"]
-    
-    if match["type"] == "solo":
-        bot_roll = match["bot_roll"]
-        wager = match["wager"]
-        user_uname = match["user_uname"]
-        del live_game_matches[chat_id][user_id]
-        
-        conn, cursor = get_db()
-        result_text = f"{game_emoji} **Solo Battle Result**:\n\n👤 <b>@{user_uname}</b>: `{user_roll}`\n🤖 Bot: `{bot_roll}`\n\n"
-
-        if user_roll > bot_roll:
-            cursor.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (wager, user_id))
-            cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, ?, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_won = total_won + ?", (user_id, user_uname, wager, wager))
-            result_text += f"🎉 **You Won!** You gained **+${wager:.2f}**!"
-        elif user_roll < bot_roll:
-            cursor.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (wager, user_id))
-            cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, ?) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_lost = total_lost + ?", (user_id, user_uname, wager, wager))
-            result_text += f"😢 **You Lost!** You lost **-${wager:.2f}**."
-        else:
-            cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1", (user_id, user_uname))
-            result_text += "🤝 **It's a Tie!** Your wager was returned."
-
         conn.commit()
-        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (user_id,))
-        new_bal = cursor.fetchone()[0]
         conn.close()
 
-        result_text += f"\n\n💳 New Balance: **${new_bal:.2f}**"
-        await message.reply(result_text, parse_mode="HTML")
-        
-    elif match["type"] == "1v1":
-        if match["current_turn"] != user_id:
-            return 
-            
-        if user_id == match["c_id"]:
-            match["c_roll"] = user_roll
-            match["current_turn"] = match["o_id"]
-            await message.reply(
-                f"{game_emoji} <b>@{match['c_uname']}</b> got a `{user_roll}`!\n\n"
-                f"Now <b>@{match['o_uname']}</b>, send a {game_emoji} emoji to the chat to play!",
-                parse_mode="HTML"
-            )
-        else:
-            match["o_roll"] = user_roll
-            c_id, o_id = match["c_id"], match["o_id"]
-            c_uname, o_uname = match["c_uname"], match["o_uname"]
-            c_roll, o_roll = match["c_roll"], match["o_roll"]
-            wager = match["wager"]
-            
-            del live_game_matches[chat_id][c_id]
-            del live_game_matches[chat_id][o_id]
-            
-            conn, cursor = get_db()
-            result_msg = f"{game_emoji} **1v1 Battle Final Outcome**:\n\n⚔️ <b>@{c_uname}</b>: `{c_roll}`\n🛡️ <b>@{o_uname}</b>: `{o_roll}`\n\n"
 
-            if c_roll > o_roll:
-                cursor.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (wager, c_id))
-                cursor.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (wager, o_id))
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, ?, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_won = total_won + ?", (c_id, c_uname, wager, wager))
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, ?) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_lost = total_lost + ?", (o_id, o_uname, wager, wager))
-                result_msg += f"🏆 <b>@{c_uname} won the battle!</b>\n💰 @{c_uname} won **+${wager:.2f}**\n💸 @{o_uname} lost **-${wager:.2f}**"
-            elif o_roll > c_roll:
-                cursor.execute("UPDATE user_balances SET balance = balance - ? WHERE user_id=?", (wager, c_id))
-                cursor.execute("UPDATE user_balances SET balance = balance + ? WHERE user_id=?", (wager, o_id))
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, ?) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_lost = total_lost + ?", (c_id, c_uname, wager, wager))
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, ?, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1, total_won = total_won + ?", (o_id, o_uname, wager, wager))
-                result_msg += f"🏆 <b>@{o_uname} won the battle!</b>\n💰 @{o_uname} won **+${wager:.2f}**\n💸 @{c_uname} lost **-${wager:.2f}**"
-            else:
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1", (c_id, c_uname))
-                cursor.execute("INSERT INTO wager_stats (user_id, username, games_played, total_won, total_lost) VALUES (?, ?, 1, 0.0, 0.0) ON CONFLICT(user_id) DO UPDATE SET games_played = games_played + 1", (o_id, o_uname))
-                result_msg += "🤝 **It's a Tie!** Wagers were returned to both players."
-
-            conn.commit()
-            cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (c_id,))
-            new_c_bal = cursor.fetchone()[0]
-            cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (o_id,))
-            new_o_bal = cursor.fetchone()[0]
-            conn.close()
-
-            result_msg += f"\n\n💳 @{c_uname} Balance: **${new_c_bal:.2f}**\n💳 @{o_uname} Balance: **${new_o_bal:.2f}**"
-            await message.reply(result_msg, parse_mode="HTML")
-
-
-@dp.message(Command("guys"))
-async def cmd_guys(message: Message):
-    if not is_admin(message.from_user): return
-    conn, cursor = get_db()
-    cursor.execute("SELECT username, balance FROM user_balances WHERE balance > 0 ORDER BY balance DESC")
-    rows = cursor.fetchall()
-    conn.close()
-    if not rows:
-        return await message.reply("📋 No users have a balance in their wallet yet.")
-    txt = "👥 **Users with Wallet Balances:**\n\n"
-    for uname, bal in rows:
-        display_name = f"@{uname}" if uname else "Unknown"
-        txt += f"🔹 {display_name} — **${bal:.2f}**\n"
-    await message.reply(txt, parse_mode="Markdown")
-
-
-@dp.message(Command("manage"))
-async def cmd_manage(message: Message, state: FSMContext):
-    if not is_admin(message.from_user): return
-    await state.set_state(ManageBalance.waiting_for_target)
-    await message.reply("🛠 **Manage Balances**\n\nPlease send the `@username` or user ID:")
-
-
-@dp.message(ManageBalance.waiting_for_target)
-async def process_manage_target(message: Message, state: FSMContext):
-    if not is_admin(message.from_user):
-        await state.clear()
-        return
-    target_query = message.text.strip().replace("@", "")
-    conn, cursor = get_db()
-    cursor.execute("SELECT user_id, username, balance FROM user_balances WHERE LOWER(username)=? OR user_id=?", (target_query.lower(), target_query if target_query.isdigit() else 0))
-    row = cursor.fetchone()
-    if not row:
-        try:
-            uid_val = int(target_query)
-            cursor.execute("SELECT user_id, username, balance FROM user_balances WHERE user_id=?", (uid_val,))
-            row = cursor.fetchone()
-        except ValueError:
-            pass
-    conn.close()
-    if not row:
-        await state.clear()
-        return await message.reply("⚠️ User not found in database balances.")
-    await state.update_data(manage_user_id=row[0], manage_username=row[1])
-    await state.set_state(ManageBalance.waiting_for_new_balance)
-    await message.reply(f"👤 Found user @{row[1]} (Current Balance: **${row[2]:.2f}**)\n\nSend the **new balance amount**:", parse_mode="Markdown")
-
-
-@dp.message(ManageBalance.waiting_for_new_balance)
-async def process_manage_new_balance(message: Message, state: FSMContext):
-    if not is_admin(message.from_user):
-        await state.clear()
-        return
-    try:
-        new_bal = float("".join(filter(lambda c: c.isdigit() or c == '.', message.text.strip())))
-    except ValueError:
-        return await message.reply("⚠️ Please send a valid number.")
-    data = await state.get_data()
-    uid = data["manage_user_id"]
-    uname = data["manage_username"]
-    conn, cursor = get_db()
-    cursor.execute("UPDATE user_balances SET balance=? WHERE user_id=?", (new_bal, uid))
-    conn.commit()
-    conn.close()
-    await state.clear()
-    await message.reply(f"✅ Successfully updated @{uname}'s balance to **${new_bal:.2f}**!", parse_mode="Markdown")
-
-
-@dp.message(Command("addstars"))
-async def add_old_spenders(message: Message):
-    if not is_admin(message.from_user): return
-    parts = message.text.split()
-    if len(parts) != 3:
-        return await message.reply("⚠️ Usage: /addstars @username amount")
-    username = parts[1].replace("@", "")
-    try:
-        stars_to_add = int(parts[2])
-    except ValueError:
-        return await message.reply("⚠️ Amount must be a number.")
-    conn, cursor = get_db()
-    cursor.execute("INSERT INTO spenders (user_id, username, stars, timestamp) VALUES (?, ?, ?, ?)", (0, username, stars_to_add, datetime.now()))
-    conn.commit()
-    conn.close()
-    await update_live_messages()
-    await message.reply(apply_premium_emojis(f"✅ Added {stars_to_add} Stars to @{username}!"), parse_mode="HTML")
-
-
-@dp.message(Command("invest"))
-@dp.channel_post(Command("invest"))
-async def setup_live_leaderboard(message: Message):
-    if not is_admin(message.from_user): return
-    text = generate_leaderboard_text()
-    sent_msg = await message.answer(text, parse_mode="HTML")
-    conn, cursor = get_db()
-    cursor.execute("INSERT INTO live_messages (chat_id, message_id) VALUES (?, ?)", (message.chat.id, sent_msg.message_id))
-    conn.commit()
-    conn.close()
-    try:
-        await message.delete()
-    except Exception:
-        pass
-
-
-@dp.message(Command("announcewinner"))
-async def cmd_announcewinner(message: Message):
-    if not is_admin(message.from_user): return
-    if await send_winner_announcement():
-        await message.reply("✅ Winner announcement sent to all connected groups!")
-    else:
-        await message.reply("⚠️ No spender found this week.")
-
-
-# --- GIVEAWAY CREATION FSM ---
-@dp.message(Command("giveaway"))
-async def start_giveaway(message: Message, state: FSMContext):
-    if not is_admin(message.from_user): return
-    await state.set_state(MakeGiveaway.photo)
-    await message.reply("🎁 **Giveaway Setup [1/9]**\n\nPlease send the **Photo** for the giveaway.")
-
-@dp.message(MakeGiveaway.photo, lambda m: m.photo)
-async def gw_photo(message: Message, state: FSMContext):
-    photo_id = message.photo[-1].file_id
-    await state.update_data(photo_id=photo_id)
-    await state.set_state(MakeGiveaway.desc)
-    await message.reply("📝 **Giveaway Setup [2/9]**\n\nNow, send the **Description**:")
-
-@dp.message(MakeGiveaway.photo)
-async def gw_photo_invalid(message: Message):
-    await message.reply("⚠️ Please send an actual **photo/image**.")
-
-@dp.message(MakeGiveaway.desc)
-async def gw_desc(message: Message, state: FSMContext):
-    await state.update_data(desc=message.html_text or message.text)
-    await state.set_state(MakeGiveaway.duration)
-    await message.reply("⏳ **Giveaway Setup [3/9]**\n\nHow long until it ends? (e.g., `5 hours`):")
-
-@dp.message(MakeGiveaway.duration)
-async def gw_duration(message: Message, state: FSMContext):
-    text = message.text.lower().strip()
-    try:
-        amount = int("".join(filter(str.isdigit, text)))
-        delta = timedelta(minutes=amount) if "m" in text else timedelta(hours=amount)
-        end_time = datetime.now() + delta
-        await state.update_data(end_time=end_time.isoformat())
-        await state.set_state(MakeGiveaway.participants)
-        await message.reply("👥 **Giveaway Setup [4/9]**\n\nWhat is the **Max Participants** limit?")
-    except ValueError:
-        return await message.reply("⚠️ Please send a valid duration, like `5 hours`.")
-
-@dp.message(MakeGiveaway.participants)
-async def gw_parts(message: Message, state: FSMContext):
-    try:
-        await state.update_data(max_parts=int(message.text))
-    except ValueError:
-        return await message.reply("⚠️ Send a number.")
-    await state.set_state(MakeGiveaway.winners)
-    await message.reply("🏆 **Giveaway Setup [5/9]**\n\nHow many **Winners** will there be?")
-
-@dp.message(MakeGiveaway.winners)
-async def gw_wins(message: Message, state: FSMContext):
-    try:
-        await state.update_data(max_wins=int(message.text))
-    except ValueError:
-        return await message.reply("⚠️ Send a number.")
-    await state.set_state(MakeGiveaway.button_name)
-    await message.reply("🔘 **Giveaway Setup [6/9]**\n\nSend the **Button Name**:")
-
-@dp.message(MakeGiveaway.button_name)
-async def gw_btn_name(message: Message, state: FSMContext):
-    await state.update_data(btn_name=message.text)
-    await state.set_state(MakeGiveaway.button_color)
-    await message.reply("🎨 **Giveaway Setup [7/9]**\n\nChoose button color (`pink`, `blue`, `green`, `red`, `yellow`):")
-
-@dp.message(MakeGiveaway.button_color)
-async def gw_btn_color(message: Message, state: FSMContext):
-    color_map = {"pink": "🌸", "white": "⚪️", "blue": "🔵", "green": "🟢", "red": "🔴", "yellow": "🟡", "orange": "🟠"}
-    chosen_color = color_map.get(message.text.lower(), "🔵")
-    data = await state.get_data()
-    btn_text = f"{chosen_color} {data['btn_name']}"
-    await state.update_data(final_btn_text=btn_text)
-    await state.set_state(MakeGiveaway.sponsor)
-    await message.reply("📣 **Giveaway Setup [8/9]**\n\nWhich channel must they join? (or type `none`):")
-
-@dp.message(MakeGiveaway.sponsor)
-async def gw_sponsor(message: Message, state: FSMContext):
-    await state.update_data(sponsor_channel=message.text.strip())
-    await state.set_state(MakeGiveaway.target_group)
-    await message.reply("🎯 **Giveaway Setup [9/9]**\n\nWhere should this be posted? (Type `all` or group username):")
-
-@dp.message(MakeGiveaway.target_group)
-async def gw_finalize(message: Message, state: FSMContext):
-    target = message.text.strip()
-    data = await state.get_data()
-    sponsor_channel = data["sponsor_channel"]
-    created_at = datetime.now().isoformat()
-
-    conn, cursor = get_db()
-    cursor.execute("""
-        INSERT INTO giveaways (photo_id, description, end_time, max_participants, max_winners, button_text, status, message_data, sponsor_channel, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'active', '{}', ?, ?)
-    """, (data["photo_id"], data["desc"], data["end_time"], data["max_parts"], data["max_wins"], data["final_btn_text"], sponsor_channel, created_at))
-    gw_id = cursor.lastrowid
-    conn.commit()
-
-    target_chats = []
-    if target.lower() == "all":
-        cursor.execute("SELECT DISTINCT chat_id FROM live_messages")
-        target_chats = [row[0] for row in cursor.fetchall()]
-    else:
-        try:
-            target_chats = [int(target)]
-        except ValueError:
-            cursor.execute("SELECT chat_id FROM connected_groups WHERE LOWER(username)=? OR LOWER(title) LIKE ?", (target.replace("@", "").lower(), f"%{target.lower()}%"))
-            res = cursor.fetchone()
-            if res:
-                target_chats = [res[0]]
-    conn.close()
-    await state.clear()
-
-    if not target_chats:
-        return await message.reply(f"⚠️ Giveaway #{gw_id} saved, but no matching active group found!")
-
-    msg_data = {}
-    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=data["final_btn_text"], callback_data=f"enter_gw_{gw_id}")]])
-    time_left = datetime.fromisoformat(data["end_time"]) - datetime.now()
-    hours_left = max(0, int(time_left.total_seconds() / 3600))
-    caption = f"🎁 **NEW GIVEAWAY** 🎁\n\n{data['desc']}\n\n⏳ Ends in: **{hours_left}h**\n👥 Entries: 0 / {data['max_parts']}\n🏆 Winners: {data['max_wins']}"
-
-    if sponsor_channel.lower() != "none":
-        caption += f"\n\n⚠️ **Required:** Join {sponsor_channel} to enter!"
-
-    for chat_id in target_chats:
-        try:
-            sent = await bot.send_photo(chat_id=chat_id, photo=data["photo_id"], caption=caption, reply_markup=markup, parse_mode="HTML")
-            msg_data[str(chat_id)] = sent.message_id
-        except Exception:
-            pass
-
-    conn, cursor = get_db()
-    cursor.execute("UPDATE giveaways SET message_data=? WHERE id=?", (json.dumps(msg_data), gw_id))
-    conn.commit()
-    conn.close()
-    await message.reply(f"✅ Giveaway #{gw_id} successfully deployed to {len(target_chats)} group(s)!")
-
-
-@dp.message(Command("repost"))
-async def cmd_repost(message: Message, state: FSMContext):
-    if not is_admin(message.from_user): return
-    parts = message.text.split()
-    if len(parts) < 2:
-        return await message.reply("⚠️ Usage: `/repost <giveaway_id>`")
-    try:
-        gw_id = int(parts[1])
-    except ValueError:
-        return await message.reply("⚠️ ID must be a number.")
-    conn, cursor = get_db()
-    cursor.execute("SELECT id, status FROM giveaways WHERE id=?", (gw_id,))
-    gw = cursor.fetchone()
-    conn.close()
-    if not gw or gw[1] != "active":
-        return await message.reply("⚠️ Giveaway ID not found or ended.")
-    await state.update_data(repost_gw_id=gw_id)
-    await state.set_state(RepostGiveaway.waiting_for_target)
-    await message.reply(f"🔄 Where to repost Giveaway #{gw_id}? (Type `all` or group username)")
-
-
-@dp.message(RepostGiveaway.waiting_for_target)
-async def process_repost_target(message: Message, state: FSMContext):
-    target = message.text.strip()
-    data = await state.get_data()
-    gw_id = data["repost_gw_id"]
-    await state.clear()
-    conn, cursor = get_db()
-    cursor.execute("SELECT photo_id, description, end_time, max_participants, max_winners, button_text, status, sponsor_channel FROM giveaways WHERE id=?", (gw_id,))
-    gw = cursor.fetchone()
-    cursor.execute("SELECT COUNT(*) FROM giveaway_entries WHERE giveaway_id=?", (gw_id,))
-    entries_count = cursor.fetchone()[0]
-    time_left = datetime.fromisoformat(gw[2]) - datetime.now()
-    hours_left = max(0, int(time_left.total_seconds() / 3600))
-    caption = f"🎁 **GIVEAWAY REPOST** 🎁\n\n{gw[1]}\n\n⏳ Ends in: **{hours_left}h**\n👥 Entries: {entries_count} / {gw[3]}\n🏆 Winners: {gw[4]}"
-    if gw[7] and gw[7].lower() != "none":
-        caption += f"\n\n⚠️ **Required:** Join {gw[7]} to enter!"
-    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=gw[5], callback_data=f"enter_gw_{gw_id}")]])
-    target_chats = []
-    if target.lower() == "all":
-        cursor.execute("SELECT DISTINCT chat_id FROM live_messages")
-        target_chats = [row[0] for row in cursor.fetchall()]
-    else:
-        try:
-            target_chats = [int(target)]
-        except ValueError:
-            cursor.execute("SELECT chat_id FROM connected_groups WHERE LOWER(username)=? OR LOWER(title) LIKE ?", (target.replace("@", "").lower(), f"%{target.lower()}%"))
-            res = cursor.fetchone()
-            if res:
-                target_chats = [res[0]]
-    if not target_chats:
-        conn.close()
-        return await message.reply(f"⚠️ No active group found for '{target}'.")
-    cursor.execute("SELECT message_data FROM giveaways WHERE id=?", (gw_id,))
-    msg_data = json.loads(cursor.fetchone()[0])
-    for chat_id in target_chats:
-        try:
-            sent = await bot.send_photo(chat_id=chat_id, photo=gw[0], caption=caption, reply_markup=markup, parse_mode="HTML")
-            msg_data[str(chat_id)] = sent.message_id
-        except Exception:
-            pass
-    cursor.execute("UPDATE giveaways SET message_data=? WHERE id=?", (json.dumps(msg_data), gw_id))
-    conn.commit()
-    conn.close()
-    await message.reply(f"✅ Giveaway #{gw_id} reposted successfully!")
-
-
-@dp.callback_query(lambda c: c.data and c.data.startswith("enter_gw_"))
-async def handle_gw_entry_redirect(callback_query: CallbackQuery):
-    gw_id = int(callback_query.data.split("_")[2])
-    bot_info = await bot.get_me()
-    start_payload = f"https://t.me/{bot_info.username}?start=enter_{gw_id}"
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🚀 Click here to Enter", url=start_payload)],
-            [InlineKeyboardButton(text=callback_query.message.reply_markup.inline_keyboard[0][0].text, callback_data=f"enter_gw_{gw_id}")]
-        ]
+async def check_ended_giveaways():
+    now_iso = datetime.now().isoformat()
+    conn, cur = get_db()
+    cur.execute(
+        "SELECT id, description, max_winners, message_data, forced_winner FROM giveaways "
+        "WHERE status='active' AND end_time <= ?",
+        (now_iso,),
     )
-    try:
-        await callback_query.message.edit_reply_markup(reply_markup=markup)
-    except Exception:
-        pass
-    await callback_query.answer("✨ Tap the button below to register your entry in PM!", show_alert=True)
-
-
-async def update_live_post(gw_id):
-    conn, cursor = get_db()
-    cursor.execute("SELECT photo_id, description, end_time, max_participants, max_winners, button_text, message_data, status, sponsor_channel FROM giveaways WHERE id=?", (gw_id,))
-    gw = cursor.fetchone()
-    if not gw or gw[7] != "active":
-        conn.close()
-        return
-    cursor.execute("SELECT COUNT(*) FROM giveaway_entries WHERE giveaway_id=?", (gw_id,))
-    entries_count = cursor.fetchone()[0]
+    due = cur.fetchall()
     conn.close()
-    time_left = datetime.fromisoformat(gw[2]) - datetime.now()
-    fake_mins = max(0, int(time_left.total_seconds() / 60) + random.randint(-2, 2))
-    hours_left = fake_mins // 60
-    caption = f"🎁 **NEW GIVEAWAY** 🎁\n\n{gw[1]}\n\n⏳ Ends in: **{hours_left}h**\n👥 Entries: {entries_count} / {gw[3]}\n🏆 Winners: {gw[4]}"
-    if gw[8] and gw[8].lower() != "none":
-        caption += f"\n\n⚠️ **Required:** Join {gw[8]} to enter!"
-    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=gw[5], callback_data=f"enter_gw_{gw_id}")]])
-    msg_data = json.loads(gw[6])
-    for chat_id, msg_id in msg_data.items():
-        try:
-            await bot.edit_message_caption(chat_id=chat_id, message_id=msg_id, caption=caption, reply_markup=markup, parse_mode="HTML")
-        except Exception:
-            pass
 
+    for gw_id, desc, max_winners, msg_data_raw, forced_winner in due:
+        conn, cur = get_db()
+        cur.execute("SELECT username FROM giveaway_entries WHERE giveaway_id=?", (gw_id,))
+        entries = [r[0] for r in cur.fetchall()]
+        cur.execute("UPDATE giveaways SET status='ended' WHERE id=?", (gw_id,))
+        conn.commit()
+        conn.close()
 
-@dp.message(Command("start"))
-async def handle_start_referral(message: Message):
-    args = message.text.split()
-    user_id = message.from_user.id
-    username = message.from_user.username or message.from_user.first_name
+        if forced_winner:
+            winners_str = forced_winner
+        elif entries:
+            picks = random.sample(entries, min(max_winners, len(entries)))
+            winners_str = ", ".join(f"@{w.lstrip('@')}" for w in picks)
+        else:
+            winners_str = "No participants"
 
-    if len(args) > 1:
-        param = args[1]
-        conn, cursor = get_db()
-        if param == "claim":
-            cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (user_id,))
-            row = cursor.fetchone()
-            conn.close()
-            bal = row[0] if row else 0.0
-            return await message.reply(f"🎁 **Claim Center**\nYour current wallet balance is: **${bal:.2f}**\nUse `/balance` or `/withdraw` anytime!", parse_mode="Markdown")
-        elif param.startswith("enter_"):
+        text = f"🏁 <b>GIVEAWAY #{gw_id} ENDED</b>\n\n{html.escape(desc)}\n\n🎉 <b>Winner(s):</b> {html.escape(winners_str)}"
+        msg_data = json.loads(msg_data_raw or "{}")
+        for chat_id in msg_data.keys():
             try:
-                gw_id = int(param.split("_")[1])
-            except ValueError:
-                conn.close()
-                return await message.reply("⚠️ Invalid payload.")
-            cursor.execute("SELECT status, sponsor_channel FROM giveaways WHERE id=?", (gw_id,))
-            gw = cursor.fetchone()
-            conn.close()
-            if not gw or gw[0] != "active":
-                return await message.reply("⚠️ This giveaway has already ended!")
-            sponsor_channel = gw[1]
-            if sponsor_channel and sponsor_channel.lower() != "none":
-                try:
-                    member = await bot.get_chat_member(chat_id=sponsor_channel, user_id=user_id)
-                    if member.status in ["left", "kicked", "restricted"]:
-                        return await message.reply(f"⚠️ You must join {sponsor_channel} first to enter!")
-                except Exception:
-                    return await message.reply(f"⚠️ You must join {sponsor_channel} first!")
-            bot_info = await bot.get_me()
-            ref_link = f"https://t.me/{bot_info.username}?start=ref_{gw_id}_{user_id}"
-            try:
-                c_conn, c_cursor = get_db()
-                c_cursor.execute("INSERT INTO giveaway_entries (giveaway_id, user_id, username, tickets, referrer_id) VALUES (?, ?, ?, 1, NULL)", (gw_id, user_id, username))
-                c_conn.commit()
-                c_conn.close()
-                await message.reply(f"✅ **Entry Recorded!**\nShare your link for extra tickets:\n`{ref_link}`", parse_mode="Markdown")
-                await update_live_post(gw_id)
-            except sqlite3.IntegrityError:
-                await message.reply(f"⚠️ You already entered!\nYour link:\n`{ref_link}`", parse_mode="Markdown")
-    else:
-        await message.reply("👋 Welcome! Use the buttons in main groups to enter giveaways.")
-
-
-@dp.message(Command("entry"))
-async def cmd_entry(message: Message):
-    if not is_admin(message.from_user): return
-    args = message.text.split()
-    conn, cursor = get_db()
-    if len(args) == 1:
-        cursor.execute("SELECT id, description, status FROM giveaways")
-        gws = cursor.fetchall()
-        conn.close()
-        if not gws:
-            return await message.reply("No giveaways found.")
-        res = "📋 **Giveaways:**\n" + "\n".join([f"ID: `{g[0]}` | {g[2].upper()} | {g[1][:20]}..." for g in gws])
-        return await message.reply(res + "\n\nUse `/entry <ID>` for details.", parse_mode="Markdown")
-    gw_id = int(args[1])
-    cursor.execute("SELECT COUNT(*), SUM(tickets) FROM giveaway_entries WHERE giveaway_id=?", (gw_id,))
-    stats = cursor.fetchone()
-    conn.close()
-    await message.reply(f"📊 **Giveaway #{gw_id} Stats:**\n\nTotal People: {stats[0]}\nTotal Tickets: {stats[1] or 0}")
-
-
-@dp.message(Command("winner"))
-async def cmd_winner(message: Message):
-    if not is_admin(message.from_user): return
-    parts = message.text.split()
-    if len(parts) < 3:
-        return await message.reply("⚠️ Usage: `/winner <giveaway_id> @username1...`", parse_mode="Markdown")
-    gw_id = int(parts[1])
-    winners_list = " ".join(parts[2:])
-    conn, cursor = get_db()
-    cursor.execute("UPDATE giveaways SET status='ended' WHERE id=?", (gw_id,))
-    cursor.execute("SELECT photo_id, description, message_data FROM giveaways WHERE id=?", (gw_id,))
-    gw = cursor.fetchone()
-    conn.commit()
-    conn.close()
-    if not gw:
-        return await message.reply("⚠️ Giveaway ID not found.")
-    caption = f"🏁 **GIVEAWAY ENDED** 🏁\n\n{gw[1]}\n\n🎉 **WINNERS:**\n{winners_list}"
-    msg_data = json.loads(gw[2])
-    for chat_id, msg_id in msg_data.items():
-        try:
-            await bot.edit_message_caption(chat_id=chat_id, message_id=msg_id, caption=caption, parse_mode="HTML")
-        except Exception:
-            pass
-    await message.reply(f"✅ Giveaway #{gw_id} ended.")
-
-
-@dp.message()
-async def track_stars(message: Message):
-    if message.chat.type not in ["group", "supergroup"]:
-        return
-    conn, cursor = get_db()
-    cursor.execute("INSERT OR REPLACE INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?)", (message.chat.id, message.chat.title, message.chat.username))
-    conn.commit()
-    
-    if message.from_user.is_bot or (message.text and message.text.startswith("/")):
-        conn.close()
-        return
-    cursor.execute("SELECT 1 FROM counted_groups WHERE chat_id=?", (message.chat.id,))
-    is_counted = cursor.fetchone()
-    conn.close()
-    if not is_counted:
-        return
-    try:
-        member = await bot.get_chat_member(chat_id=message.chat.id, user_id=message.from_user.id)
-        if member.status in ["administrator", "creator"]:
-            return
-    except Exception:
-        pass
-    user_id = message.from_user.id
-    username = message.from_user.username or message.from_user.first_name
-    c_conn, c_cursor = get_db()
-    c_cursor.execute("INSERT INTO spenders (user_id, username, stars, timestamp) VALUES (?, ?, ?, ?)", (user_id, username, STARS_PER_POST, datetime.now()))
-    c_conn.commit()
-    c_conn.close()
-    await update_live_messages()
-
-
-async def send_winner_announcement():
-    conn, cursor = get_db()
-    cursor.execute("SELECT chat_id FROM live_messages")
-    chats = set(row[0] for row in cursor.fetchall())
-    if not chats:
-        conn.close()
-        return False
-    one_week_ago = datetime.now() - timedelta(days=7)
-    cursor.execute("SELECT username, SUM(stars) as total FROM spenders WHERE timestamp >= ? GROUP BY LOWER(username) ORDER BY total DESC LIMIT 1", (one_week_ago,))
-    winner = cursor.fetchone()
-    conn.close()
-    if winner:
-        msg = f"🎉 WINNER ANNOUNCEMENT! 🎉\n\nCongratulations to @{winner[0]} for being #1 with {format_stars(winner[1])} Stars! 🥇"
-        for chat_id in chats:
-            try:
-                await bot.send_message(chat_id, apply_premium_emojis(msg), parse_mode="HTML")
+                await bot.send_message(chat_id=int(chat_id), text=text, parse_mode="HTML")
             except Exception:
                 pass
-        return True
-    return False
 
 
-async def daily_announcement():
-    conn, cursor = get_db()
-    cursor.execute("SELECT chat_id FROM live_messages")
-    chats = set(row[0] for row in cursor.fetchall())
-    if not chats:
-        conn.close()
-        return
-    cursor.execute("SELECT username, SUM(stars) as total FROM spenders GROUP BY LOWER(username) ORDER BY total DESC LIMIT 1")
-    top_user = cursor.fetchone()
+async def process_anon_posts():
+    conn, cur = get_db()
+    cur.execute("SELECT id, image_b64, message_text FROM anon_posts WHERE status='queued'")
+    rows = cur.fetchall()
     conn.close()
-    if top_user:
-        msg = f"🏆 Daily Top Spender Update! 🎉\n\nOur biggest supporter is @{top_user[0]} with {format_stars(top_user[1])} Stars! 🥇"
-        for chat_id in chats:
-            try:
-                await bot.send_message(chat_id, apply_premium_emojis(msg), parse_mode="HTML")
-            except Exception:
-                pass
+
+    for post_id, image_b64, message_text in rows:
+        caption = f"🎄 <b>Anonymous New Year Message</b>\n\n{html.escape(message_text)}\n\n— <i>Paidsgame @Paidsmarkets</i>"
+        try:
+            if image_b64 and image_b64.startswith("data:image"):
+                raw = base64.b64decode(image_b64.split(",", 1)[1])
+                await bot.send_photo(
+                    chat_id=NEW_YEAR_CHANNEL,
+                    photo=BufferedInputFile(raw, filename=f"ny_{post_id}.png"),
+                    caption=caption,
+                    parse_mode="HTML",
+                )
+            else:
+                await bot.send_message(chat_id=NEW_YEAR_CHANNEL, text=caption, parse_mode="HTML")
+            status = "sent"
+        except Exception as e:
+            logging.warning(f"Anon post #{post_id} failed: {e}")
+            status = "failed"
+        conn, cur = get_db()
+        cur.execute("UPDATE anon_posts SET status=? WHERE id=?", (status, post_id))
+        conn.commit()
+        conn.close()
 
 
 @dp.errors()
 async def global_error_handler(event: ErrorEvent):
-    if "Too Many Requests" in str(event.exception) or "Retry in" in str(event.exception):
+    if "Too Many Requests" in str(event.exception):
         return
+    logging.exception(event.exception)
 
 
 async def main():
-    scheduler.add_job(daily_announcement, "cron", hour=12, minute=0)
-    scheduler.add_job(send_winner_announcement, "cron", day_of_week="sun", hour=12, minute=0)
+    if not BOT_TOKEN:
+        logging.error("BOT_TOKEN environment variable is missing!")
+        return
+    scheduler.add_job(process_pending_giveaways, "interval", seconds=8)
+    scheduler.add_job(check_ended_giveaways, "interval", seconds=30)
+    scheduler.add_job(process_anon_posts, "interval", seconds=10)
     scheduler.start()
     await dp.start_polling(bot)
 
