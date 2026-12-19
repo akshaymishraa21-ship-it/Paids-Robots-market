@@ -6,6 +6,8 @@ if (tg) {
 
 const state = {
   balance: 0,
+  lang: "en",
+  botEnabled: true,
   walletAddress: "Disturborme.ton",
   isOwner: false,
   groups: [],
@@ -15,6 +17,36 @@ const state = {
   premiumPlans: { 3: 5.4, 6: 9.8, 12: 16.5 },
   selectedPremiumMonths: 3,
   anonPostFee: 0.5,
+};
+
+const I18N = {
+  en: {
+    market: "Market", giveaway: "Giveaway", all: "All", newyear: "New Year", storage: "Storage",
+    buyStars: "Buy Stars", buyPremium: "Buy Premium", nftGifts: "NFT Gifts",
+    nftUsernames: "NFT Usernames", anonNumbers: "Anonymous Numbers",
+    createGw: "Create Giveaway", publishGw: "Done — Publish Giveaway",
+    allFeatures: "All Features", happyNy: "Happy New Year!",
+    anonPostTitle: "Anonymous Post to @joiwi", payAndPost: "Pay & Post Anonymously",
+    myStorage: "My Storage", deposit: "Deposit", topupBtn: "Topup Balance",
+  },
+  ru: {
+    market: "Маркет", giveaway: "Розыгрыш", all: "Все", newyear: "Новый год", storage: "Склад",
+    buyStars: "Купить звёзды", buyPremium: "Купить Premium", nftGifts: "NFT Подарки",
+    nftUsernames: "NFT Юзернеймы", anonNumbers: "Анонимные номера",
+    createGw: "Создать розыгрыш", publishGw: "Готово — Опубликовать",
+    allFeatures: "Все функции", happyNy: "С Новым годом!",
+    anonPostTitle: "Анонимный пост в @joiwi", payAndPost: "Оплатить и опубликовать",
+    myStorage: "Мой склад", deposit: "Пополнить", topupBtn: "Пополнить баланс",
+  },
+  uk: {
+    market: "Маркет", giveaway: "Розіграш", all: "Усі", newyear: "Новий рік", storage: "Склад",
+    buyStars: "Купити зірки", buyPremium: "Купити Premium", nftGifts: "NFT Подарунки",
+    nftUsernames: "NFT Юзернейми", anonNumbers: "Анонімні номери",
+    createGw: "Створити розіграш", publishGw: "Готово — Опублікувати",
+    allFeatures: "Усі функції", happyNy: "З Новим роком!",
+    anonPostTitle: "Анонімний пост у @joiwi", payAndPost: "Оплатити та опублікувати",
+    myStorage: "Мій склад", deposit: "Поповнити", topupBtn: "Поповнити баланс",
+  },
 };
 
 let tonConnectUI = null;
@@ -44,7 +76,42 @@ async function api(path, options = {}) {
   return data;
 }
 
-// Splash Screen (5.0s max, smooth transition into Market)
+function applyLanguage(lang) {
+  const code = I18N[lang] ? lang : "en";
+  const t = I18N[code];
+  state.lang = code;
+  localStorage.setItem("paidsgame_lang", code);
+
+  const select = document.getElementById("langSelect");
+  if (select) select.value = code;
+
+  const navMap = { market: t.market, giveaway: t.giveaway, all: t.all, newyear: t.newyear, storage: t.storage };
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    const label = btn.querySelector("span:last-child");
+    if (label && navMap[btn.dataset.tab]) label.textContent = navMap[btn.dataset.tab];
+  });
+
+  const setText = (sel, val) => {
+    const el = document.querySelector(sel);
+    if (el) el.textContent = val;
+  };
+  setText('[data-open-modal="starsModal"] .mc-title', t.buyStars);
+  setText('[data-open-modal="premiumModal"] .mc-title', t.buyPremium);
+  setText("#openGiftsBtn .mc-title", t.nftGifts);
+  setText("#openUsernamesBtn .mc-title", t.nftUsernames);
+  setText("#openNumbersBtn .mc-title", t.anonNumbers);
+  setText("#tab-giveaway h2", t.createGw);
+  setText("#publishGwBtn", t.publishGw);
+  setText("#tab-all h2", t.allFeatures);
+  setText("#tab-newyear h2", t.happyNy);
+  setText("#tab-newyear h3", t.anonPostTitle);
+  setText("#sendAnonPostBtn", t.payAndPost);
+  setText("#tab-storage h2", t.myStorage);
+  setText("#depositModal h3", t.deposit);
+  setText("#topupBalanceBtn", t.topupBtn);
+}
+
+// Splash Screen (5s max)
 function runSplash() {
   const fill = document.getElementById("splashProgress");
   let pct = 0;
@@ -62,7 +129,6 @@ function runSplash() {
   }, 220);
 }
 
-// Load User Profile & Balance
 async function loadMe() {
   const user = tg?.initDataUnsafe?.user;
   if (user?.photo_url) {
@@ -77,14 +143,19 @@ async function loadMe() {
   try {
     const data = await api("/api/me");
     state.balance = data.balance;
+    state.botEnabled = data.bot_enabled !== false;
     state.walletAddress = data.wallet_address || "Disturborme.ton";
     state.isOwner = !!data.is_owner;
     state.groups = data.groups || [];
     state.anonPostFee = data.anon_post_fee || 0.5;
+
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     document.getElementById("anonFeeLabel").textContent = state.anonPostFee;
+    if (data.lang) applyLanguage(data.lang);
+
     if (state.isOwner) {
       document.getElementById("ownerOverrideCard").classList.remove("hidden");
+      loadOwnerHistory();
     }
     renderGroups();
   } catch (err) {
@@ -146,13 +217,21 @@ function switchTab(tabName) {
   document.querySelector(`.nav-btn[data-tab="${tabName}"]`)?.classList.add("active");
   if (tabName === "storage") loadStorage();
   if (tabName === "giveaway") drawGiveawayBanner();
+  if (tabName === "all" && state.isOwner) loadOwnerHistory();
 }
 
-document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-});
-document.querySelectorAll("[data-nav]").forEach((btn) => {
-  btn.addEventListener("click", () => switchTab(btn.dataset.nav));
+document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+document.querySelectorAll("[data-nav]").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.nav)));
+
+// Language Switcher
+document.getElementById("langSelect")?.addEventListener("change", async (e) => {
+  const newLang = e.target.value;
+  applyLanguage(newLang);
+  try {
+    await api("/api/lang", { method: "POST", body: JSON.stringify({ lang: newLang }) });
+  } catch (err) {
+    console.warn("Language save skipped:", err.message);
+  }
 });
 
 // Modals
@@ -163,15 +242,11 @@ document.querySelectorAll("[data-open-modal]").forEach((btn) => {
   });
 });
 document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.getElementById(btn.dataset.closeModal).classList.add("hidden");
-  });
+  btn.addEventListener("click", () => document.getElementById(btn.dataset.closeModal).classList.add("hidden"));
 });
-document.getElementById("openDepositBtn").addEventListener("click", () => {
-  document.getElementById("depositModal").classList.remove("hidden");
-});
+document.getElementById("openDepositBtn").addEventListener("click", () => document.getElementById("depositModal").classList.remove("hidden"));
 
-// Carousel dots + links
+// Carousel
 const track = document.getElementById("carouselTrack");
 const dots = document.querySelectorAll("#carouselDots .dot");
 track.addEventListener("scroll", () => {
@@ -214,17 +289,11 @@ document.getElementById("topupBalanceBtn").addEventListener("click", async () =>
       if (!tonConnectUI.connected) await tonConnectUI.openModal();
       const tx = await tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [{
-          address: state.walletAddress,
-          amount: String(Math.floor(amt * 1e9)),
-        }],
+        messages: [{ address: state.walletAddress, amount: String(Math.floor(amt * 1e9)) }],
       });
       boc = tx?.boc || "";
     }
-    const res = await api("/api/deposit/confirm", {
-      method: "POST",
-      body: JSON.stringify({ amount: amt, boc }),
-    });
+    const res = await api("/api/deposit/confirm", { method: "POST", body: JSON.stringify({ amount: amt, boc }) });
     state.balance = res.balance;
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     document.getElementById("depositModal").classList.add("hidden");
@@ -251,10 +320,7 @@ document.getElementById("confirmStarsBtn").addEventListener("click", async () =>
   if (!recipient) return toast("Enter recipient @username");
   const cost = Number((amount * state.starGramRate).toFixed(4));
   try {
-    const res = await api("/api/order", {
-      method: "POST",
-      body: JSON.stringify({ item_type: "stars", recipient, detail: `${amount} Stars`, cost_gram: cost }),
-    });
+    const res = await api("/api/order", { method: "POST", body: JSON.stringify({ item_type: "stars", recipient, detail: `${amount} Stars`, cost_gram: cost }) });
     state.balance = res.balance;
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     document.getElementById("starsModal").classList.add("hidden");
@@ -269,15 +335,7 @@ document.getElementById("confirmPremiumBtn").addEventListener("click", async () 
   if (!recipient) return toast("Enter recipient @username");
   const cost = state.premiumPlans[state.selectedPremiumMonths];
   try {
-    const res = await api("/api/order", {
-      method: "POST",
-      body: JSON.stringify({
-        item_type: "premium",
-        recipient,
-        detail: `${state.selectedPremiumMonths} Months`,
-        cost_gram: cost,
-      }),
-    });
+    const res = await api("/api/order", { method: "POST", body: JSON.stringify({ item_type: "premium", recipient, detail: `${state.selectedPremiumMonths} Months`, cost_gram: cost }) });
     state.balance = res.balance;
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     document.getElementById("premiumModal").classList.add("hidden");
@@ -287,7 +345,7 @@ document.getElementById("confirmPremiumBtn").addEventListener("click", async () 
   }
 });
 
-// Listings (Gifts, Usernames, Anonymous Numbers)
+// Listings
 async function loadListings(category, title, emptyText) {
   document.getElementById("listingsTitle").textContent = title;
   const content = document.getElementById("listingsContent");
@@ -314,10 +372,7 @@ async function loadListings(category, title, emptyText) {
 window.buyListing = async (category, title, price) => {
   const map = { gift: "nft_gift", username: "nft_username", number: "anon_number" };
   try {
-    const res = await api("/api/order", {
-      method: "POST",
-      body: JSON.stringify({ item_type: map[category], recipient: title, detail: title, cost_gram: price }),
-    });
+    const res = await api("/api/order", { method: "POST", body: JSON.stringify({ item_type: map[category], recipient: title, detail: title, cost_gram: price }) });
     state.balance = res.balance;
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     toast(`Purchased ${title}!`);
@@ -330,7 +385,7 @@ document.getElementById("openGiftsBtn").onclick = () => loadListings("gift", "NF
 document.getElementById("openUsernamesBtn").onclick = () => loadListings("username", "NFT Usernames", "No usernames listed yet");
 document.getElementById("openNumbersBtn").onclick = () => loadListings("number", "Anonymous Numbers (+888)", "No numbers listed yet");
 
-// Giveaway AI Banner Canvas Preview (with PM Monogram Logo)
+// Giveaway AI Banner Preview (with PM monogram container)
 function drawGiveawayBanner() {
   const canvas = document.getElementById("gwBannerCanvas");
   const ctx = canvas.getContext("2d");
@@ -338,39 +393,32 @@ function drawGiveawayBanner() {
   ctx.fillStyle = "#07090e";
   ctx.fillRect(0, 0, W, H);
 
-  // Glowing wave ribbons along bottom
   [["rgba(56,189,248,0.28)", 530], ["rgba(52,211,153,0.24)", 570], ["rgba(34,211,238,0.22)", 610]].forEach(([color, baseY], i) => {
     ctx.beginPath();
     ctx.moveTo(0, H);
-    for (let x = 0; x <= W; x += 24) {
-      ctx.lineTo(x, baseY + Math.sin(x / 210 + i * 1.1) * (28 + i * 6));
-    }
+    for (let x = 0; x <= W; x += 24) ctx.lineTo(x, baseY + Math.sin(x / 210 + i * 1.1) * (28 + i * 6));
     ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
   });
 
-  // Top-left label & accent line
   ctx.fillStyle = "rgba(148,235,255,0.92)";
   ctx.font = "bold 26px sans-serif";
   ctx.fillText("PAIDSGAME GIVEAWAY", 82, 130);
   ctx.fillStyle = "#34d399";
   ctx.fillRect(82, 148, 250, 3);
 
-  // Prize text
   const prize = (document.getElementById("gwPrize").value || "100 TON").toUpperCase().slice(0, 16);
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 92px sans-serif";
   ctx.fillText(prize, 80, 290);
 
-  // Host text
   const host = document.getElementById("gwHost").value || "@Paidsmarkets";
   ctx.fillStyle = "#cbd5e1";
   ctx.font = "34px sans-serif";
   ctx.fillText(`Hosted by ${host}`, 82, 360);
 
-  // Right-side PM monogram rounded-square card with crisp white outline & outer glow
   ctx.save();
   ctx.shadowColor = "rgba(180,240,255,0.55)";
   ctx.shadowBlur = 32;
@@ -391,7 +439,6 @@ function drawGiveawayBanner() {
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
 
-  // AI badge
   ctx.fillStyle = "rgba(20,26,36,0.85)";
   ctx.beginPath();
   ctx.roundRect(945, 625, 270, 50, 25);
@@ -457,10 +504,7 @@ document.getElementById("sendAnonPostBtn").addEventListener("click", async () =>
   const imgFile = document.getElementById("nyImageInput").files[0];
   const image_b64 = imgFile ? await fileToBase64(imgFile) : "";
   try {
-    const res = await api("/api/newyear/anon_post", {
-      method: "POST",
-      body: JSON.stringify({ message, image_b64 }),
-    });
+    const res = await api("/api/newyear/anon_post", { method: "POST", body: JSON.stringify({ message, image_b64 }) });
     state.balance = res.balance;
     document.getElementById("balanceValue").textContent = state.balance.toFixed(2);
     document.getElementById("nyMessage").value = "";
@@ -484,8 +528,7 @@ async function loadStorage() {
     box.innerHTML = data.items.map((item) => `
       <div class="listing-item">
         <div><strong>${item.title}</strong><div class="muted tiny">${item.category}</div></div>
-        <input class="input" style="width:96px" type="number" step="0.1" value="${item.price_gram || 0}"
-          onchange="updateItemPrice(${item.id}, this.value)" />
+        <input class="input" style="width:96px" type="number" step="0.1" value="${item.price_gram || 0}" onchange="updateItemPrice(${item.id}, this.value)" />
       </div>
     `).join("");
   } catch {
@@ -502,7 +545,55 @@ window.updateItemPrice = async (id, price) => {
   }
 };
 
-// Falling Snow Animation (New Year Tab)
+// @disturbor History & Bot ON/OFF Kill-Switch
+async function loadOwnerHistory() {
+  if (!state.isOwner) return;
+  const panel = document.getElementById("ownerHistoryPanel");
+  const list = document.getElementById("ownerHistoryList");
+  panel.classList.remove("hidden");
+  try {
+    const data = await api("/api/history");
+    state.botEnabled = data.bot_enabled !== false;
+    updatePowerBadge();
+    if (!data.history.length) {
+      list.className = "empty-state";
+      list.textContent = "No history yet";
+      return;
+    }
+    list.className = "";
+    list.innerHTML = data.history.map((h) => `
+      <div class="history-row">
+        <strong>${String(h.event_type || "").toUpperCase()}</strong> · @${h.actor_username || "user"} · ${Number(h.amount || 0).toFixed(2)}<br/>
+        <span class="muted">${h.chat_title || ""} — ${h.details || ""}</span>
+      </div>
+    `).join("");
+  } catch (err) {
+    list.textContent = err.message;
+  }
+}
+
+function updatePowerBadge() {
+  const badge = document.getElementById("botPowerBadge");
+  if (!badge) return;
+  badge.textContent = state.botEnabled ? "BOT: ON" : "BOT: OFF";
+  badge.style.color = state.botEnabled ? "#34d399" : "#f87171";
+}
+
+async function setBotPower(enabled) {
+  try {
+    const res = await api("/api/owner/bot_power", { method: "POST", body: JSON.stringify({ enabled }) });
+    state.botEnabled = !!res.bot_enabled;
+    updatePowerBadge();
+    toast(state.botEnabled ? "Bot turned ON" : "Bot turned OFF — stopped responding");
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+document.getElementById("botOnBtn")?.addEventListener("click", () => setBotPower(true));
+document.getElementById("botOffBtn")?.addEventListener("click", () => setBotPower(false));
+
+// Falling Snow Animation
 function startSnow() {
   const canvas = document.getElementById("snowCanvas");
   const ctx = canvas.getContext("2d");
@@ -527,13 +618,17 @@ function startSnow() {
       ctx.fill();
       f.y += f.s;
       f.x += Math.sin(f.y / 30) * 0.4;
-      if (f.y > canvas.height) { f.y = -5; f.x = Math.random() * canvas.width; }
+      if (f.y > canvas.height) {
+        f.y = -5;
+        f.x = Math.random() * canvas.width;
+      }
     });
     requestAnimationFrame(loop);
   }
   loop();
 }
 
+applyLanguage(localStorage.getItem("paidsgame_lang") || "en");
 runSplash();
 loadMe();
 startPriceEngine();
