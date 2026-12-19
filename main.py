@@ -9,7 +9,7 @@ import base64
 import re
 from datetime import datetime, timedelta
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, BaseMiddleware
 from aiogram.types import (
     Message,
     ErrorEvent,
@@ -18,6 +18,7 @@ from aiogram.types import (
     CallbackQuery,
     WebAppInfo,
     BufferedInputFile,
+    TelegramObject,
 )
 from aiogram.filters import Command
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -54,6 +55,10 @@ def get_db():
 def init_db():
     conn, cursor = get_db()
     cursor.executescript("""
+        CREATE TABLE IF NOT EXISTS bot_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        );
         CREATE TABLE IF NOT EXISTS connected_groups (
             chat_id INTEGER PRIMARY KEY,
             title TEXT,
@@ -87,7 +92,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS user_balances (
             user_id INTEGER PRIMARY KEY,
             username TEXT,
-            balance REAL DEFAULT 0.0
+            balance REAL DEFAULT 0.0,
+            lang TEXT DEFAULT 'en'
         );
         CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -138,6 +144,11 @@ def init_db():
             created_at DATETIME
         );
     """)
+    try:
+        cursor.execute("ALTER TABLE user_balances ADD COLUMN lang TEXT DEFAULT 'en'")
+    except sqlite3.OperationalError:
+        pass
+    cursor.execute("INSERT OR IGNORE INTO bot_settings (key, value) VALUES ('bot_enabled', 'true')")
     conn.commit()
     conn.close()
 
@@ -153,6 +164,48 @@ def is_owner(user) -> bool:
     if user.username and user.username.lower() == OWNER_USERNAME:
         return True
     return False
+
+
+def is_bot_enabled() -> bool:
+    conn, cur = get_db()
+    cur.execute("SELECT value FROM bot_settings WHERE key='bot_enabled'")
+    row = cur.fetchone()
+    conn.close()
+    return True if not row else (str(row[0]).lower() != "false")
+
+
+def set_bot_enabled(enabled: bool):
+    conn, cur = get_db()
+    cur.execute(
+        "INSERT INTO bot_settings (key, value) VALUES ('bot_enabled', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ("true" if enabled else "false",),
+    )
+    conn.commit()
+    conn.close()
+
+
+class PowerSwitchMiddleware(BaseMiddleware):
+    """When @disturbor turns bot OFF, ignore all updates except owner power commands."""
+    async def __call__(self, handler, event: TelegramObject, data: dict):
+        if is_bot_enabled():
+            return await handler(event, data)
+
+        user = None
+        text = ""
+        if isinstance(event, Message):
+            user = event.from_user
+            text = (event.text or "").strip().lower()
+        elif isinstance(event, CallbackQuery):
+            user = event.from_user
+
+        if is_owner(user) and (text.startswith("/bot_on") or text.startswith("/on")):
+            return await handler(event, data)
+        return  # Completely silent when OFF
+
+
+dp.message.middleware(PowerSwitchMiddleware())
+dp.callback_query.middleware(PowerSwitchMiddleware())
 
 
 def record_recent_active(chat_id: int, user):
@@ -178,6 +231,24 @@ def log_history(event_type, actor_id, actor_username, chat_id, chat_title, amoun
     )
     conn.commit()
     conn.close()
+
+
+@dp.message(Command("bot_off", "off"))
+async def cmd_bot_off(message: Message):
+    if not is_owner(message.from_user):
+        return
+    set_bot_enabled(False)
+    log_history("power", message.from_user.id, message.from_user.username or "disturbor", message.chat.id, message.chat.title or "DM", 0.0, "Bot turned OFF")
+    await message.reply("🛑 Bot is now OFF. No responses will be sent until turned ON.")
+
+
+@dp.message(Command("bot_on", "on"))
+async def cmd_bot_on(message: Message):
+    if not is_owner(message.from_user):
+        return
+    set_bot_enabled(True)
+    log_history("power", message.from_user.id, message.from_user.username or "disturbor", message.chat.id, message.chat.title or "DM", 0.0, "Bot turned ON")
+    await message.reply("✅ Bot is now ON.")
 
 
 @dp.message(Command("start"))
@@ -225,7 +296,6 @@ async def handle_start(message: Message):
     )
 
 
-# Owner-only /topup (completely silent for non-owners)
 admin_pending_topups = {}
 
 
@@ -235,10 +305,7 @@ async def cmd_topup(message: Message):
         return
     parts = message.text.split(maxsplit=1)
     target_uname = parts[1].strip().lstrip("@") if len(parts) > 1 else None
-    admin_pending_topups[message.from_user.id] = {
-        "chat_id": message.chat.id,
-        "target_uname": target_uname,
-    }
+    admin_pending_topups[message.from_user.id] = {"chat_id": message.chat.id, "target_uname": target_uname}
     prompt = (
         f"💵 <b>Owner Topup</b>\nTarget: @{target_uname}\nReply with Gram amount:"
         if target_uname
@@ -260,7 +327,6 @@ async def process_owner_topup_dm(message: Message):
         amount = float("".join(c for c in val if c.isdigit() or c == "."))
     except ValueError:
         return await message.reply("Send a valid numeric amount.")
-
     ctx = admin_pending_topups.pop(message.from_user.id)
     target_uname = ctx.get("target_uname")
     conn, cur = get_db()
@@ -293,7 +359,6 @@ async def process_owner_topup_dm(message: Message):
         cur.execute("SELECT balance FROM user_balances WHERE user_id=?", (target_id,))
         new_bal = cur.fetchone()[0]
     conn.close()
-
     log_history("deposit", target_id, who.lstrip("@"), ctx["chat_id"], "OwnerTopup", amount, f"Owner topup to {who}")
     await message.reply(f"✅ Credited <b>{amount:.2f}</b> Grams to {who}. New balance: <b>{new_bal:.2f}</b>", parse_mode="HTML")
 
@@ -302,14 +367,9 @@ async def process_owner_topup_dm(message: Message):
 async def cmd_rain(message: Message):
     if message.chat.type not in {"group", "supergroup"}:
         return await message.reply("Use /rain inside a group.")
-
     parts = (message.text or "").split()
     if len(parts) < 3:
-        return await message.reply(
-            "Usage: <code>/rain &lt;count&gt; &lt;stars&gt;</code>\nExample: <code>/rain 2 50</code>",
-            parse_mode="HTML",
-        )
-
+        return await message.reply("Usage: <code>/rain &lt;count&gt; &lt;stars&gt;</code>\nExample: <code>/rain 2 50</code>", parse_mode="HTML")
     try:
         count = max(1, min(20, int(parts[1])))
         stars_each = float(parts[2])
@@ -330,47 +390,35 @@ async def cmd_rain(message: Message):
 
     if not owner_bypass and current_bal < total_needed:
         conn.close()
-        markup = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="Topup in Mini App", web_app=WebAppInfo(url=MINI_APP_URL))]]
-        )
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Topup in Mini App", web_app=WebAppInfo(url=MINI_APP_URL))]])
         return await message.reply(
-            f"Current balance: <b>{current_bal:.2f}</b> (need <b>{total_needed:.2f}</b>).\n"
-            "Please <b>topup in the Mini App</b> to rain Stars.",
+            f"Current balance: <b>{current_bal:.2f}</b> (need <b>{total_needed:.2f}</b>).\nPlease <b>topup in the Mini App</b> to rain Stars.",
             reply_markup=markup,
             parse_mode="HTML",
         )
 
     cutoff = (datetime.now() - timedelta(hours=24)).isoformat()
     cur.execute(
-        "SELECT user_id, username FROM recent_active_users "
-        "WHERE chat_id=? AND user_id != ? AND last_seen >= ? "
-        "ORDER BY last_seen DESC LIMIT 50",
+        "SELECT user_id, username FROM recent_active_users WHERE chat_id=? AND user_id != ? AND last_seen >= ? ORDER BY last_seen DESC LIMIT 50",
         (message.chat.id, sender.id, cutoff),
     )
     pool = cur.fetchall()
     if not pool:
-        cur.execute(
-            "SELECT user_id, username FROM recent_active_users WHERE chat_id=? AND user_id != ? LIMIT 50",
-            (message.chat.id, sender.id),
-        )
+        cur.execute("SELECT user_id, username FROM recent_active_users WHERE chat_id=? AND user_id != ? LIMIT 50", (message.chat.id, sender.id))
         pool = cur.fetchall()
-
     if not pool:
         conn.close()
         return await message.reply("Not enough recently active members in this chat yet.")
 
     picked = random.sample(pool, min(count, len(pool)))
-
     if not owner_bypass:
         cur.execute(
-            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id) DO UPDATE SET balance = balance - ?",
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance - ?",
             (sender.id, sender_uname, current_bal - total_needed, total_needed),
         )
     for uid, uname in picked:
         cur.execute(
-            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?",
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?",
             (uid, uname, stars_each, stars_each),
         )
     conn.commit()
@@ -389,16 +437,7 @@ async def cmd_rain(message: Message):
         f'— winners will get their award soon!'
     )
     await message.reply(rain_msg, parse_mode="HTML")
-
-    log_history(
-        "rain",
-        sender.id,
-        sender_uname,
-        message.chat.id,
-        chat_label,
-        total_needed,
-        f"{stars_display} each to {mentions}" + (" [owner override]" if owner_bypass else ""),
-    )
+    log_history("rain", sender.id, sender_uname, message.chat.id, chat_label, total_needed, f"{stars_display} each to {mentions}" + (" [owner override]" if owner_bypass else ""))
 
 
 @dp.message(Command("history"))
@@ -406,10 +445,7 @@ async def cmd_history(message: Message):
     if not is_owner(message.from_user):
         return
     conn, cur = get_db()
-    cur.execute(
-        "SELECT event_type, actor_username, chat_title, amount, details, created_at "
-        "FROM audit_history ORDER BY id DESC LIMIT 25"
-    )
+    cur.execute("SELECT event_type, actor_username, chat_title, amount, details, created_at FROM audit_history ORDER BY id DESC LIMIT 25")
     rows = cur.fetchall()
     conn.close()
     if not rows:
@@ -417,34 +453,23 @@ async def cmd_history(message: Message):
     lines = ["<b>@disturbor History</b>\n"]
     for ev, actor, chat_title, amt, details, ts in rows:
         stamp = (ts or "")[:16].replace("T", " ")
-        lines.append(
-            f"• <b>{html.escape(ev.upper())}</b> | @{html.escape(str(actor))} | "
-            f"<code>{amt:.2f}</code> | {html.escape(str(chat_title))} | <i>{stamp}</i>\n"
-            f"  {html.escape(str(details))}"
-        )
+        lines.append(f"• <b>{html.escape(ev.upper())}</b> | @{html.escape(str(actor))} | <code>{amt:.2f}</code> | {html.escape(str(chat_title))} | <i>{stamp}</i>\n  {html.escape(str(details))}")
     await message.reply("\n".join(lines), parse_mode="HTML")
 
 
 @dp.message(Command("chatib"))
 async def cmd_chatib(message: Message):
     conn, cur = get_db()
-    cur.execute(
-        "SELECT actor_username, SUM(amount) as total_stars, COUNT(*) as rains "
-        "FROM audit_history WHERE event_type='rain' "
-        "GROUP BY LOWER(actor_username) ORDER BY total_stars DESC LIMIT 10"
-    )
+    cur.execute("SELECT actor_username, SUM(amount) as total_stars, COUNT(*) as rains FROM audit_history WHERE event_type='rain' GROUP BY LOWER(actor_username) ORDER BY total_stars DESC LIMIT 10")
     rainers = cur.fetchall()
     conn.close()
-
     lines = ["<b>Chatib — Rainers & Telegram Upgrade Table</b>\n", "<b>Top Rainers:</b>"]
     if not rainers:
         lines.append("• No rains recorded yet.")
     else:
         for idx, (uname, total_stars, rains) in enumerate(rainers, start=1):
             lines.append(f"{idx}. @{html.escape(str(uname))} — <b>{total_stars:.0f}</b> Stars ({rains} rains)")
-
-    lines.append("\n<b>Upgrade Table:</b>")
-    lines.append("<code>Upgrade Name   | Stars | Notes</code>")
+    lines.append("\n<b>Upgrade Table:</b>\n<code>Upgrade Name   | Stars | Notes</code>")
     for name, price, note in UPGRADE_TABLE:
         lines.append(f"<code>{name:<14} | {price:<5} | {note}</code>")
     await message.reply("\n".join(lines), parse_mode="HTML")
@@ -491,10 +516,7 @@ async def cb_enter_gw(callback: CallbackQuery):
         conn.close()
         return await callback.answer("This giveaway has ended.", show_alert=True)
     try:
-        cur.execute(
-            "INSERT INTO giveaway_entries (giveaway_id, user_id, username, tickets, referrer_id) VALUES (?, ?, ?, 1, NULL)",
-            (gw_id, user.id, uname),
-        )
+        cur.execute("INSERT INTO giveaway_entries (giveaway_id, user_id, username, tickets, referrer_id) VALUES (?, ?, ?, 1, NULL)", (gw_id, user.id, uname))
         conn.commit()
         await callback.answer("You are entered in the giveaway!", show_alert=True)
     except sqlite3.IntegrityError:
@@ -517,42 +539,32 @@ async def handle_nft_link(message: Message):
         category, title = "username", "@" + url.rstrip("/").split("/")[-1]
     else:
         category, title = "number", "+" + url.rstrip("/").split("/")[-1]
-
     conn, cur = get_db()
     cur.execute(
-        "INSERT INTO nft_listings (owner_id, owner_username, category, title, nft_url, image_url, price_gram, for_sale, created_at) "
-        "VALUES (?, ?, ?, ?, ?, '', 0.0, 0, ?)",
+        "INSERT INTO nft_listings (owner_id, owner_username, category, title, nft_url, image_url, price_gram, for_sale, created_at) VALUES (?, ?, ?, ?, ?, '', 0.0, 0, ?)",
         (message.from_user.id, message.from_user.username or message.from_user.first_name, category, title, url, datetime.now().isoformat()),
     )
     conn.commit()
     conn.close()
-    await message.reply(
-        f"✅ Imported <b>{html.escape(title)}</b> into your <b>Storage</b> tab!",
-        parse_mode="HTML",
-    )
+    await message.reply(f"✅ Imported <b>{html.escape(title)}</b> into your <b>Storage</b> tab!", parse_mode="HTML")
 
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 async def track_group_messages(message: Message):
     record_recent_active(message.chat.id, message.from_user)
     conn, cur = get_db()
-    cur.execute(
-        "INSERT OR REPLACE INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?)",
-        (message.chat.id, message.chat.title, message.chat.username),
-    )
+    cur.execute("INSERT OR REPLACE INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?)", (message.chat.id, message.chat.title, message.chat.username))
     conn.commit()
     conn.close()
 
 
 async def process_pending_giveaways():
+    if not is_bot_enabled():
+        return
     conn, cur = get_db()
-    cur.execute(
-        "SELECT id, photo_id, description, end_time, max_winners, button_text, message_data, host_handle, prize_short "
-        "FROM giveaways WHERE pending_publish=1"
-    )
+    cur.execute("SELECT id, photo_id, description, end_time, max_winners, button_text, message_data, host_handle, prize_short FROM giveaways WHERE pending_publish=1")
     rows = cur.fetchall()
     conn.close()
-
     for gw_id, photo_b64, desc, end_time, max_winners, btn_text, msg_data_raw, host_handle, prize_short in rows:
         meta = json.loads(msg_data_raw or "{}")
         targets = meta.get("targets", [])
@@ -561,22 +573,12 @@ async def process_pending_giveaways():
             cur.execute("SELECT chat_id FROM connected_groups")
             targets = [r[0] for r in cur.fetchall()]
             conn.close()
-
         if photo_b64 and photo_b64.startswith("data:image"):
             raw_bytes = base64.b64decode(photo_b64.split(",", 1)[1])
         else:
             raw_bytes = generate_giveaway_banner(prize_short or desc[:16], host_handle or "@Paidsmarkets")
-
-        caption = (
-            f"🎁 <b>PAIDSGAME GIVEAWAY</b>\n\n"
-            f"{html.escape(desc)}\n\n"
-            f"🏆 Winners: <b>{max_winners}</b>\n"
-            f"⏱ Ends: <code>{end_time[:16].replace('T', ' ')}</code>\n"
-            f"Hosted by {html.escape(host_handle or '@Paidsmarkets')}"
-        )
-        markup = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text=btn_text or "Participate", callback_data=f"enter_gw_{gw_id}")]]
-        )
+        caption = f"🎁 <b>PAIDSGAME GIVEAWAY</b>\n\n{html.escape(desc)}\n\n🏆 Winners: <b>{max_winners}</b>\n⏱ Ends: <code>{end_time[:16].replace('T', ' ')}</code>\nHosted by {html.escape(host_handle or '@Paidsmarkets')}"
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=btn_text or "Participate", callback_data=f"enter_gw_{gw_id}")]])
         posted = {}
         for chat_id in targets:
             try:
@@ -585,27 +587,20 @@ async def process_pending_giveaways():
                 posted[str(chat_id)] = sent.message_id
             except Exception as e:
                 logging.warning(f"Failed posting GW #{gw_id} to {chat_id}: {e}")
-
         conn, cur = get_db()
-        cur.execute(
-            "UPDATE giveaways SET pending_publish=0, status='active', message_data=? WHERE id=?",
-            (json.dumps(posted), gw_id),
-        )
+        cur.execute("UPDATE giveaways SET pending_publish=0, status='active', message_data=? WHERE id=?", (json.dumps(posted), gw_id))
         conn.commit()
         conn.close()
 
 
 async def check_ended_giveaways():
+    if not is_bot_enabled():
+        return
     now_iso = datetime.now().isoformat()
     conn, cur = get_db()
-    cur.execute(
-        "SELECT id, description, max_winners, message_data, forced_winner FROM giveaways "
-        "WHERE status='active' AND end_time <= ?",
-        (now_iso,),
-    )
+    cur.execute("SELECT id, description, max_winners, message_data, forced_winner FROM giveaways WHERE status='active' AND end_time <= ?", (now_iso,))
     due = cur.fetchall()
     conn.close()
-
     for gw_id, desc, max_winners, msg_data_raw, forced_winner in due:
         conn, cur = get_db()
         cur.execute("SELECT username FROM giveaway_entries WHERE giveaway_id=?", (gw_id,))
@@ -613,7 +608,6 @@ async def check_ended_giveaways():
         cur.execute("UPDATE giveaways SET status='ended' WHERE id=?", (gw_id,))
         conn.commit()
         conn.close()
-
         if forced_winner:
             winners_str = forced_winner
         elif entries:
@@ -621,10 +615,8 @@ async def check_ended_giveaways():
             winners_str = ", ".join(f"@{w.lstrip('@')}" for w in picks)
         else:
             winners_str = "No participants"
-
         text = f"🏁 <b>GIVEAWAY #{gw_id} ENDED</b>\n\n{html.escape(desc)}\n\n🎉 <b>Winner(s):</b> {html.escape(winners_str)}"
-        msg_data = json.loads(msg_data_raw or "{}")
-        for chat_id in msg_data.keys():
+        for chat_id in json.loads(msg_data_raw or "{}").keys():
             try:
                 await bot.send_message(chat_id=int(chat_id), text=text, parse_mode="HTML")
             except Exception:
@@ -632,22 +624,18 @@ async def check_ended_giveaways():
 
 
 async def process_anon_posts():
+    if not is_bot_enabled():
+        return
     conn, cur = get_db()
     cur.execute("SELECT id, image_b64, message_text FROM anon_posts WHERE status='queued'")
     rows = cur.fetchall()
     conn.close()
-
     for post_id, image_b64, message_text in rows:
         caption = f"🎄 <b>Anonymous New Year Message</b>\n\n{html.escape(message_text)}\n\n— <i>Paidsgame @Paidsmarkets</i>"
         try:
             if image_b64 and image_b64.startswith("data:image"):
                 raw = base64.b64decode(image_b64.split(",", 1)[1])
-                await bot.send_photo(
-                    chat_id=NEW_YEAR_CHANNEL,
-                    photo=BufferedInputFile(raw, filename=f"ny_{post_id}.png"),
-                    caption=caption,
-                    parse_mode="HTML",
-                )
+                await bot.send_photo(chat_id=NEW_YEAR_CHANNEL, photo=BufferedInputFile(raw, filename=f"ny_{post_id}.png"), caption=caption, parse_mode="HTML")
             else:
                 await bot.send_message(chat_id=NEW_YEAR_CHANNEL, text=caption, parse_mode="HTML")
             status = "sent"
