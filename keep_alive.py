@@ -1,3 +1,4 @@
+import io
 import os
 import json
 import sqlite3
@@ -6,7 +7,9 @@ import hmac
 import urllib.parse
 from datetime import datetime, timedelta
 from threading import Thread
+from PIL import Image
 from flask import Flask, request, jsonify, send_from_directory
+from banner_gen import generate_giveaway_banner
 
 app = Flask(__name__, static_folder=".")
 DB_PATH = "market_stats.db"
@@ -14,7 +17,8 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", os.environ.get("BOT_OWNER_ID", "6146191046")))
 OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "disturbor").lower()
 WALLET_ADDRESS = os.environ.get("WALLET_ADDRESS", "Disturborme.ton")
-ANON_POST_FEE = float(os.environ.get("ANON_POST_FEE", "0.5"))
+TON_DEPOSIT_ADDRESS = os.environ.get("TON_DEPOSIT_ADDRESS", "")
+ANON_POST_FEE = float(os.environ.get("ANON_POST_FEE", "22"))
 
 
 def get_db():
@@ -100,6 +104,25 @@ def app_js():
     return send_from_directory(".", "app.js")
 
 
+@app.route("/tonconnect-manifest.json")
+def tonconnect_manifest():
+    resp = send_from_directory(".", "tonconnect-manifest.json", mimetype="application/json")
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
+@app.route("/icon-180.png")
+def tonconnect_icon():
+    raw = generate_giveaway_banner("PM", "@Paidsmarkets")
+    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+    crop = img.crop((850, 150, 1160, 460)).resize((180, 180))
+    buf = io.BytesIO()
+    crop.save(buf, format="PNG")
+    resp = app.response_class(buf.getvalue(), mimetype="image/png")
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
 @app.route("/health")
 def health():
     return "I am alive!"
@@ -140,6 +163,7 @@ def api_me():
         "lang": lang,
         "bot_enabled": bot_enabled,
         "wallet_address": WALLET_ADDRESS,
+        "ton_deposit_address": TON_DEPOSIT_ADDRESS,
         "is_owner": is_owner_user(user),
         "groups": groups,
         "anon_post_fee": ANON_POST_FEE,
@@ -194,15 +218,7 @@ def api_owner_bot_power():
     )
     conn.commit()
     conn.close()
-    record_audit(
-        "power",
-        int(user["id"]),
-        user.get("username") or "disturbor",
-        0,
-        "OwnerPanel",
-        0.0,
-        f"Bot turned {'ON' if enabled else 'OFF'}",
-    )
+    record_audit("power", int(user["id"]), user.get("username") or "disturbor", 0, "OwnerPanel", 0.0, f"Bot turned {'ON' if enabled else 'OFF'}")
     return jsonify({"ok": True, "bot_enabled": enabled})
 
 
@@ -213,10 +229,7 @@ def api_history():
         return jsonify({"error": "Forbidden"}), 403
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        "SELECT id, event_type, actor_username, chat_id, chat_title, amount, details, created_at "
-        "FROM audit_history ORDER BY id DESC LIMIT 100"
-    )
+    cur.execute("SELECT id, event_type, actor_username, chat_id, chat_title, amount, details, created_at FROM audit_history ORDER BY id DESC LIMIT 100")
     rows = [dict(r) for r in cur.fetchall()]
     bot_enabled = get_bot_enabled(cur)
     conn.close()
@@ -317,11 +330,7 @@ def api_storage():
         return jsonify({"error": "Unauthorized"}), 401
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        "SELECT id, category, title, nft_url, image_url, price_gram, for_sale "
-        "FROM nft_listings WHERE owner_id=? ORDER BY id DESC",
-        (int(user["id"]),),
-    )
+    cur.execute("SELECT id, owner_username, category, title, nft_url, image_url, price_gram, for_sale FROM nft_listings WHERE owner_id=? ORDER BY id DESC", (int(user["id"]),))
     items = [dict(r) for r in cur.fetchall()]
     conn.close()
     return jsonify({"items": items})
@@ -337,12 +346,13 @@ def api_storage_price():
     data = request.get_json(force=True)
     item_id = int(data.get("id", 0))
     price = float(data.get("price_gram", 0))
+    seller_username = str(data.get("seller_username") or user.get("username") or "").lstrip("@").strip()
     for_sale = 1 if price > 0 else 0
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
-        "UPDATE nft_listings SET price_gram=?, for_sale=? WHERE id=? AND owner_id=?",
-        (price, for_sale, item_id, int(user["id"])),
+        "UPDATE nft_listings SET price_gram=?, for_sale=?, owner_username=? WHERE id=? AND owner_id=?",
+        (price, for_sale, seller_username, item_id, int(user["id"])),
     )
     conn.commit()
     conn.close()
@@ -357,23 +367,27 @@ def api_giveaway_create():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
     data = request.get_json(force=True)
-    title = str(data.get("title", "Paidsgame Giveaway")).strip()
-    prize = str(data.get("prize", "100 TON")).strip()
+    title = str(data.get("title", "")).strip()
+    prize = str(data.get("prize", "")).strip()
+    target_chats = data.get("target_chats") or []
+    if not title or not prize or not target_chats:
+        return jsonify({"error": "Title, Prize, and target group are required"}), 400
     winners = max(1, int(data.get("winners", 1)))
     duration_hours = max(1, int(data.get("duration_hours", 24)))
     button_text = str(data.get("button_text", "Participate")).strip() or "Participate"
-    target_chats = data.get("target_chats", [])
+    join_groups = data.get("join_groups") or []
     image_b64 = data.get("image_b64")
     host_handle = str(data.get("host_handle") or f"@{user.get('username') or 'Paidsmarkets'}")
     end_time = (datetime.now() + timedelta(hours=duration_hours)).isoformat()
     created_at = datetime.now().isoformat()
+    sponsor_str = ", ".join(join_groups) if join_groups else "none"
 
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO giveaways (photo_id, description, end_time, max_participants, max_winners, "
         "button_text, status, message_data, sponsor_channel, created_at, host_handle, prize_short, pending_publish) "
-        "VALUES (?, ?, ?, 99999, ?, ?, 'pending', ?, 'none', ?, ?, ?, 1)",
+        "VALUES (?, ?, ?, 99999, ?, ?, 'pending', ?, ?, ?, ?, ?, 1)",
         (
             image_b64[:400000] if image_b64 else "",
             f"{title}\nPrize: {prize}",
@@ -381,6 +395,7 @@ def api_giveaway_create():
             winners,
             button_text,
             json.dumps({"targets": target_chats}),
+            sponsor_str,
             created_at,
             host_handle,
             prize[:18].upper(),
