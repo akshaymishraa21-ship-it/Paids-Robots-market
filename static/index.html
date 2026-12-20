@@ -13,10 +13,23 @@
 <body>
   <canvas id="snowCanvas"></canvas>
 
-  <!-- Maintenance / Under Construction Overlay -->
+  <!-- Maintenance / Under Construction Overlay (OFF state) -->
   <div id="maintOverlay" class="maint-overlay">
     <h2 style="font-size:26px;font-weight:800;margin-bottom:8px;">Under Construction</h2>
-    <p class="small-note" style="font-size:13.5px;">Paidsgame is temporarily paused for upgrades. Please check back soon!</p>
+    <p class="small-note" style="font-size:13.5px;margin-bottom:22px;">Paidsgame is temporarily paused for upgrades. Please check back soon!</p>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:22px;">
+      <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+        <div class="friend-emoji" style="width:82px;height:82px;" data-tg-emoji="5471981853445463256"></div>
+        <div class="friend-emoji mid" style="width:96px;height:96px;" data-tg-emoji="5366288132834599020"></div>
+        <div class="friend-emoji" style="width:82px;height:82px;" data-tg-emoji="5222153814974410852"></div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+        <div class="friend-emoji" style="width:82px;height:82px;" data-tg-emoji="5163838836383417475"></div>
+        <div class="friend-emoji mid" style="width:96px;height:96px;" data-tg-emoji="5163383745943700650"></div>
+        <div class="friend-emoji" style="width:82px;height:82px;" data-tg-emoji="5163636341560313101"></div>
+      </div>
+    </div>
+    <button id="maintTurnOnBtn" class="glass-btn primary" type="button" style="display:none;">Turn On Bot</button>
   </div>
 
   <!-- Borderless Splash Screen -->
@@ -62,7 +75,11 @@
 
       <!-- Chat Stars Rain Strip -->
       <div class="rain-strip glass">
-        <span>Chat Stars Rain: <strong id="rainStarsVal">0</strong></span>
+        <span style="display:inline-flex;align-items:center;gap:5px;">
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5418238674267556907"></span>
+          <span>Chat Stars Rain: <strong id="rainStarsVal">0</strong></span>
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5418017294473251153"></span>
+        </span>
         <button id="convertRainBtn" class="glass-btn" style="padding:5px 12px;font-size:11px;" type="button">Convert to gram</button>
       </div>
 
