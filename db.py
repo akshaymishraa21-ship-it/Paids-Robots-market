@@ -148,6 +148,8 @@ def init_db():
                 hosted_by TEXT,
                 target_chats TEXT NOT NULL,
                 prize_text TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                message_data TEXT DEFAULT '{}',
                 duration_minutes INTEGER NOT NULL,
                 end_time DATETIME NOT NULL,
                 max_winners INTEGER DEFAULT 1,
@@ -204,6 +206,8 @@ def init_db():
             "ALTER TABLE storage_items ADD COLUMN for_sale INTEGER DEFAULT 0",
             "ALTER TABLE miniapp_giveaways ADD COLUMN hosted_by TEXT",
             "ALTER TABLE miniapp_giveaway_entries ADD COLUMN tickets INTEGER DEFAULT 1",
+            "ALTER TABLE miniapp_giveaways ADD COLUMN description TEXT DEFAULT ''",
+            "ALTER TABLE miniapp_giveaways ADD COLUMN message_data TEXT DEFAULT '{}'",
         ):
             try:
                 cursor.execute(alter)
