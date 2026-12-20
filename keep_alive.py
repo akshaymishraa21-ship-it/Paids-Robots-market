@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import random
@@ -81,7 +82,10 @@ def tonconnect_manifest():
     base_url = APP_URL or request.url_root.rstrip("/")
     icon_file = "/static/assets/IMG_6132.jpg"
     if not os.path.exists(os.path.join(STATIC_DIR, "assets", "IMG_6132.jpg")):
-        icon_file = "/static/icon.svg"
+        if os.path.exists(os.path.join(STATIC_DIR, "icon.png")):
+            icon_file = "/static/icon.png"
+        else:
+            icon_file = "/static/icon.svg"
     return jsonify(
         {
             "url": base_url,
@@ -555,6 +559,105 @@ def api_history():
     return jsonify({"ok": True, "items": items})
 
 
+
+START_GW_EMOJIS = [
+    ("5461151367559141950", "🎉"),
+    ("5886397939256925831", "✨"),
+]
+
+WINNER_GW_EMOJIS = [
+    ("6280323036746876675", "🏆"),
+    ("5267417891191407765", "🎉"),
+    ("5413566144986503832", "🔥"),
+]
+
+
+def _fmt_tg_emoji(eid: str, fallback: str) -> str:
+    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>'
+
+
+def _time_left_label(end_time_iso: str) -> str:
+    try:
+        secs = max(0, int((datetime.fromisoformat(end_time_iso) - datetime.utcnow()).total_seconds()))
+    except Exception:
+        return "0m"
+    if secs == 0:
+        return "Ended"
+    hrs, rem = divmod(secs, 3600)
+    mins = rem // 60
+    return f"{hrs}h {mins}m" if hrs else f"{mins}m"
+
+
+def _build_gw_caption(gw_id: int, prize: str, description: str, hosted_by: str, end_time_iso: str, entries: int, max_winners: int, winners=None) -> str:
+    desc_block = f"\n{description}\n" if description else "\n"
+    if winners is not None:
+        w_tags = " ".join(_fmt_tg_emoji(eid, fb) for eid, fb in WINNER_GW_EMOJIS)
+        w_list = ", ".join(f"@{w.lstrip('@')}" for w in winners) if winners else "No participants"
+        return (
+            f"{w_tags} <b>GIVEAWAY #{gw_id} ENDED</b> {w_tags}\n"
+            f"Prize: <b>{prize}</b>{desc_block}\n"
+            f"Winners: <b>{w_list}</b>\n"
+            f"Total Participants: <b>{entries}</b>"
+        )
+    left_e = _fmt_tg_emoji(*random.choice(START_GW_EMOJIS))
+    right_e = _fmt_tg_emoji(*random.choice(START_GW_EMOJIS))
+    return (
+        f"{left_e} <b>PAIDSGAME GIVEAWAY #{gw_id}</b> {right_e}\n"
+        f"Prize: <b>{prize}</b>{desc_block}\n"
+        f"Hosted by: {hosted_by or 'Paidsgame'}\n"
+        f"Participants: <b>{entries}</b>\n"
+        f"Time Left: <b>{_time_left_label(end_time_iso)}</b>\n"
+        f"Winners: <b>{max_winners}</b>\n\n"
+        f"Tap <b>Participate</b> below to enter!"
+    )
+
+
+def _sync_gw_telegram_posts(gw_id: int):
+    if not BOT_TOKEN:
+        return
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM miniapp_giveaways WHERE id=?", (gw_id,))
+    gw = cursor.fetchone()
+    if not gw:
+        conn.close()
+        return
+    cursor.execute("SELECT COUNT(*) AS cnt FROM miniapp_giveaway_entries WHERE giveaway_id=?", (gw_id,))
+    entries = cursor.fetchone()["cnt"]
+    conn.close()
+    msg_map = json.loads((gw["message_data"] if "message_data" in gw.keys() else "{}") or "{}")
+    if not msg_map:
+        return
+    winners = json.loads(gw["winners_json"] or "[]") if gw["status"] == "ended" else None
+    caption = _build_gw_caption(
+        gw_id=gw_id,
+        prize=gw["prize_text"],
+        description=gw["description"] if "description" in gw.keys() else "",
+        hosted_by=gw["hosted_by"] or gw["creator_username"],
+        end_time_iso=gw["end_time"],
+        entries=entries,
+        max_winners=gw["max_winners"],
+        winners=winners,
+    )
+    bot_username = ""
+    try:
+        bot_username = requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe", timeout=4).json().get("result", {}).get("username", "")
+    except Exception:
+        pass
+    deep_url = f"https://t.me/{bot_username}?startapp=gw_{gw_id}" if bot_username else (APP_URL or "https://paids-robots-market.onrender.com")
+    reply_markup = None if winners is not None else json.dumps({"inline_keyboard": [[{"text": "Participate", "url": deep_url}]]})
+    has_photo = bool(gw["photo_data"])
+    for chat_id, msg_id in msg_map.items():
+        payload = {"chat_id": chat_id, "message_id": msg_id, "parse_mode": "HTML"}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        payload["caption" if has_photo else "text"] = caption
+        endpoint = "editMessageCaption" if has_photo else "editMessageText"
+        try:
+            requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/{endpoint}", data=payload, timeout=5)
+        except Exception:
+            pass
+
+
 @app.route("/api/giveaways", methods=["GET"])
 def api_list_giveaways():
     conn, cursor = get_db()
@@ -595,6 +698,7 @@ def api_create_giveaway():
         return jsonify({"ok": False, "error": "Add between 1 and 7 groups/channels"}), 400
     hosted_by = (data.get("hosted_by") or user.get("username") or "").strip()[:80]
     prize_text = (data.get("prize_text") or "").strip()[:80]
+    description = (data.get("description") or "").strip()[:500]
     if not prize_text:
         return jsonify({"ok": False, "error": "Prize description is required"}), 400
     try:
@@ -608,14 +712,15 @@ def api_create_giveaway():
 
     conn, cursor = get_db()
     cursor.execute(
-        "INSERT INTO miniapp_giveaways (creator_id, creator_username, hosted_by, target_chats, prize_text, duration_minutes, end_time, max_winners, photo_data, use_ai_banner, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)",
+        "INSERT INTO miniapp_giveaways (creator_id, creator_username, hosted_by, target_chats, prize_text, description, duration_minutes, end_time, max_winners, photo_data, use_ai_banner, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)",
         (
             int(user["id"]),
             user.get("username") or user.get("first_name") or "",
             hosted_by,
             json.dumps(target_chats),
             prize_text,
+            description,
             duration_minutes,
             end_time,
             max_winners,
@@ -627,7 +732,68 @@ def api_create_giveaway():
     gw_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return jsonify({"ok": True, "id": gw_id, "end_time": end_time})
+
+    # Post the giveaway directly into every target group/channel
+    posted = []
+    errors = []
+    if BOT_TOKEN:
+        bot_username = ""
+        try:
+            me = requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe", timeout=4).json()
+            bot_username = me.get("result", {}).get("username", "")
+        except Exception:
+            pass
+
+        deep_url = f"https://t.me/{bot_username}?startapp=gw_{gw_id}" if bot_username else (APP_URL or "https://paids-robots-market.onrender.com")
+        caption = _build_gw_caption(gw_id, prize_text, description, hosted_by, end_time, 0, max_winners)
+        msg_map = {}
+        reply_markup = json.dumps({
+            "inline_keyboard": [[{"text": "Participate", "url": deep_url}]]
+        })
+
+        photo_bytes = None
+        if photo_data and "," in photo_data:
+            try:
+                photo_bytes = base64.b64decode(photo_data.split(",", 1)[1])
+            except Exception:
+                photo_bytes = None
+
+        for chat in target_chats:
+            chat_id = chat if str(chat).startswith("-") or str(chat).isdigit() else f"@{str(chat).lstrip('@')}"
+            try:
+                if photo_bytes:
+                    r = requests.post(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+                        data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML", "reply_markup": reply_markup},
+                        files={"photo": ("giveaway.png", photo_bytes, "image/png")},
+                        timeout=10,
+                    ).json()
+                else:
+                    r = requests.post(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                        data={"chat_id": chat_id, "text": caption, "parse_mode": "HTML", "reply_markup": reply_markup},
+                        timeout=8,
+                    ).json()
+                if r.get("ok"):
+                    posted.append(chat)
+                    msg_map[str(r["result"]["chat"]["id"])] = r["result"]["message_id"]
+                else:
+                    errors.append(f"{chat}: {r.get('description', 'failed')}")
+            except Exception as e:
+                errors.append(f"{chat}: {str(e)}")
+
+    if msg_map:
+        c2, cur2 = get_db()
+        cur2.execute("UPDATE miniapp_giveaways SET message_data=? WHERE id=?", (json.dumps(msg_map), gw_id))
+        c2.commit()
+        c2.close()
+    return jsonify({
+        "ok": True,
+        "id": gw_id,
+        "end_time": end_time,
+        "posted": posted,
+        "errors": errors,
+    })
 
 
 @app.route("/api/giveaways/<int:gw_id>/participate", methods=["POST"])
@@ -679,6 +845,7 @@ def api_participate_giveaway(gw_id: int):
     cnt = cursor.fetchone()["cnt"]
     conn.commit()
     conn.close()
+    _sync_gw_telegram_posts(gw_id)
     return jsonify({
         "ok": True,
         "checks": checks,
@@ -711,6 +878,7 @@ def api_pick_winner(gw_id: int):
     cursor.execute("UPDATE miniapp_giveaways SET status='ended', winners_json=? WHERE id=?", (json.dumps(winners), gw_id))
     conn.commit()
     conn.close()
+    _sync_gw_telegram_posts(gw_id)
     return jsonify({"ok": True, "winners": winners})
 
 
