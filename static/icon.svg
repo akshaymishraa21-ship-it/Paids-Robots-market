@@ -1,30 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#000000"/>
-      <stop offset="48%" stop-color="#020a1a"/>
-      <stop offset="78%" stop-color="#051c47"/>
-      <stop offset="100%" stop-color="#092b6b"/>
+      <stop offset="0%" stop-color="#000000" />
+      <stop offset="48%" stop-color="#020a1a" />
+      <stop offset="78%" stop-color="#051c47" />
+      <stop offset="100%" stop-color="#092b6b" />
     </linearGradient>
     <radialGradient id="glow" cx="50%" cy="68%" r="60%">
-      <stop offset="0%" stop-color="#0c3b8c" stop-opacity="0.72"/>
-      <stop offset="55%" stop-color="#05132e" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#0c3b8c" stop-opacity="0.72" />
+      <stop offset="55%" stop-color="#05132e" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="logoFill" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="60%" stop-color="#f2f4f8"/>
-      <stop offset="100%" stop-color="#dfe4ec"/>
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="60%" stop-color="#f2f4f8" />
+      <stop offset="100%" stop-color="#dfe4ec" />
     </linearGradient>
     <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
-      <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.65"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.65" />
     </filter>
-    <clipPath id="roundClip"><rect width="192" height="192" rx="44" ry="44"/></clipPath>
   </defs>
-  <g clip-path="url(#roundClip)">
-    <rect width="192" height="192" fill="url(#bg)"/>
-    <rect width="192" height="192" fill="url(#glow)"/>
-  <path d="M72.6 85.9 L67.3 86.2 L63.2 87.9 L60.6 90.2 L58.5 93.6 L57.6 97.5 L57.6 120.2 L69.8 120.2 L69.8 97.9 L70.9 96.8 L78.8 96.8 Z M87.9 84.2 L83.4 85.9 L75.9 86.1 L82.1 96.8 L88.7 95.8 L93.4 93.8 Z M122.2 52.7 L108.2 76.9 L106.3 83.6 L104.8 86.8 L102.4 90.4 L98.4 93.9 L96.2 98.1 L95.6 97.9 L94.7 96.4 L89.8 98.6 L83.8 99.8 L91.7 113.4 L100.1 113.4 L121.9 75.8 L122.1 120.2 L134.2 120.2 L134.2 52.7 Z M73.5 52.7 L73.9 54.0 L79.5 63.6 L83.6 63.6 L86.2 64.1 L89.2 65.8 L91.9 69.0 L93.0 72.9 L93.0 75.9 L92.1 79.3 L90.2 82.3 L96.0 92.1 L97.7 90.8 L101.1 87.0 L103.1 83.2 L104.2 79.9 L104.8 76.5 L104.8 72.0 L104.1 67.9 L102.6 63.9 L100.5 60.8 L97.5 57.8 L95.1 56.1 L90.9 54.2 L85.1 52.9 Z M57.6 52.7 L57.6 89.2 L61.7 85.3 L66.0 83.4 L69.8 83.1 L69.9 75.6 L74.2 83.1 L83.1 82.9 L86.2 81.8 L69.8 52.7 Z" fill="url(#logoFill)" fill-rule="evenodd" filter="url(#dropShadow)"/>
-    <rect x="1.5" y="1.5" width="189" height="189" rx="42.5" ry="42.5" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
-  </g>
+  <rect width="192" height="192" fill="url(#bg)" />
+  <rect width="192" height="192" fill="url(#glow)" />
+  <path d="M72.6 85.9 L67.3 86.2 L63.2 87.9 L60.6 90.2 L58.5 93.6 L57.6 97.5 L57.6 120.2 L69.8 120.2 L69.8 97.9 L70.9 96.8 L78.8 96.8 Z M87.9 84.2 L83.4 85.9 L75.9 86.1 L82.1 96.8 L88.7 95.8 L93.4 93.8 Z M122.2 52.7 L108.2 76.9 L106.3 83.6 L104.8 86.8 L102.4 90.4 L98.4 93.9 L96.2 98.1 L95.6 97.9 L94.7 96.4 L89.8 98.6 L83.8 99.8 L91.7 113.4 L100.1 113.4 L121.9 75.8 L122.1 120.2 L134.2 120.2 L134.2 52.7 Z M73.5 52.7 L73.9 54.0 L79.5 63.6 L83.6 63.6 L86.2 64.1 L89.2 65.8 L91.9 69.0 L93.0 72.9 L93.0 75.9 L92.1 79.3 L90.2 82.3 L96.0 92.1 L97.7 90.8 L101.1 87.0 L103.1 83.2 L104.2 79.9 L104.8 76.5 L104.8 72.0 L104.1 67.9 L102.6 63.9 L100.5 60.8 L97.5 57.8 L95.1 56.1 L90.9 54.2 L85.1 52.9 Z M57.6 52.7 L57.6 89.2 L61.7 85.3 L66.0 83.4 L69.8 83.1 L69.9 75.6 L74.2 83.1 L83.1 82.9 L86.2 81.8 L69.8 52.7 Z" fill="url(#logoFill)" fill-rule="evenodd" filter="url(#dropShadow)" />
 </svg>
