@@ -1,4 +1,4 @@
-
+[Uploading smoke_test_checklist.md…]()
 # Paidsgame Render Deployment & Smoke-Test Checklist
 
 ## 1. Security First (Do This Before Deploying)
