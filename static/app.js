@@ -77,7 +77,7 @@
     const row = $("splashBrandRow");
     const friends = $("splashFriends");
     const dismiss = () => overlay.classList.add("hidden");
-    $("skipSplashBtn").addEventListener("click", dismiss);
+    $("skipSplashBtn")?.addEventListener("click", dismiss);
     setTimeout(() => row.classList.add("revealed"), 850);
     setTimeout(() => friends.classList.add("show"), 2100);
     setTimeout(dismiss, 8500);
@@ -201,7 +201,12 @@
   $("sendTonBtn").addEventListener("click", async () => {
     const amt = parseFloat($("depositAmountInput").value);
     if (!amt || amt <= 0) return showToast("Enter valid amount");
-    if (!state.tonConnectUI || !state.tonConnectUI.connected) return showToast("Connect your wallet first");
+    if (!state.tonConnectUI) return showToast("Wallet SDK loading, try again");
+    if (!state.tonConnectUI.connected) {
+      closeModal("depositModal");
+      await state.tonConnectUI.openModal();
+      return;
+    }
     try {
       await state.tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
