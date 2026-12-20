@@ -11,6 +11,7 @@
     me: null,
     prices: null,
     depositAddress: "Disturborme.ton",
+    depositWalletAddress: "",
     tonConnectUI: null,
     connectedWallet: "",
     gwGroups: [],
@@ -20,7 +21,28 @@
     snowRaf: null,
     nyPhotoData: "",
     gwPhotoData: "",
+    hosterPfpImg: null,
   };
+
+  const OWNER_SPLASH_ROW_1 = ["5471981853445463256", "5366288132834599020", "5222153814974410852"];
+  const OWNER_SPLASH_ROW_2 = ["5163838836383417475", "5163383745943700650", "5163636341560313101"];
+
+  function applyOwnerSplashEmojis() {
+    const friends = $("splashFriends");
+    if (!friends) return;
+    friends.classList.add("owner-two-rows");
+    friends.innerHTML = `
+      <div class="friend-row">
+        ${OWNER_SPLASH_ROW_1.map((id, i) => `<div class="friend-emoji${i === 1 ? " mid" : ""}" data-tg-emoji="${id}"></div>`).join("")}
+      </div>
+      <div class="friend-row">
+        ${OWNER_SPLASH_ROW_2.map((id, i) => `<div class="friend-emoji${i === 1 ? " mid" : ""}" data-tg-emoji="${id}"></div>`).join("")}
+      </div>
+    `;
+    friends.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+      renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+    });
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -110,7 +132,9 @@
     }
     state.me = data.user;
     state.depositAddress = data.deposit_address || "Disturborme.ton";
+    state.depositWalletAddress = data.deposit_wallet_address || state.depositAddress;
     state.connectedWallet = data.wallet_address || "";
+    updateWalletUI();
     $("gramBalanceVal").textContent = `${Number(data.gram_balance || 0).toFixed(1)} gram`;
     $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
     renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
@@ -122,6 +146,7 @@
     }
 
     if (data.user.is_owner) {
+      applyOwnerSplashEmojis();
       $("ownerBar").classList.add("visible");
       $("toggleMaintBtn").textContent = data.maintenance_mode ? "Turn On Bot" : "Turn Off Bot";
       $("toggleDemoBtn").textContent = `Demo Mode: ${data.demo_mode ? "ON" : "OFF"}`;
@@ -178,70 +203,124 @@
     if (state.orderCategory) updateOrderSummary();
   }
 
-  // --- TON Connect (Hardened with clear error & deep-link fallback) ---
+  // --- TON Connect (Hardened for Telegram Mini App WebView) ---
+  function shortAddr(a) {
+    if (!a || a.length < 12) return a || "";
+    return `${a.slice(0, 6)}...${a.slice(-4)}`;
+  }
+
+  function updateWalletUI() {
+    const btn = $("connectWalletBtn");
+    const st = $("walletStatusText");
+    const connected = Boolean((state.tonConnectUI && state.tonConnectUI.connected) || state.connectedWallet);
+    if (btn) {
+      btn.textContent = connected ? `Disconnect (${shortAddr(state.connectedWallet)})` : "Connect TON Wallet";
+    }
+    if (st) {
+      st.className = "status-msg " + (connected ? "status-ok" : "");
+      st.textContent = connected ? `Connected: ${shortAddr(state.connectedWallet)}` : "";
+    }
+  }
+
   function initTonConnect() {
+    if (state.tonConnectUI) return true;
     if (!window.TON_CONNECT_UI || !window.TON_CONNECT_UI.TonConnectUI) {
-      console.warn("TON_CONNECT_UI CDN failed to load");
-      return;
+      const st = $("walletStatusText");
+      if (st) { st.className = "status-msg status-warn"; st.textContent = "Loading wallet SDK... try again in a second."; }
+      return false;
     }
     try {
       state.tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
         manifestUrl: `${window.location.origin}/tonconnect-manifest.json`,
         buttonRootId: "tonConnectBtnHost",
+        uiPreferences: { theme: "DARK" },
       });
       state.tonConnectUI.onStatusChange(async (wallet) => {
         if (wallet && wallet.account && wallet.account.address) {
           state.connectedWallet = wallet.account.address;
+          updateWalletUI();
           await api("/api/wallet/save", {
             method: "POST",
             body: JSON.stringify({ wallet_address: wallet.account.address }),
           });
           showToast("Wallet connected!");
+        } else {
+          state.connectedWallet = "";
+          updateWalletUI();
         }
       });
+      return true;
     } catch (err) {
       console.error("TON Connect init error:", err);
-      showToast("Wallet init error: " + (err && err.message ? err.message : "check manifest"));
+      const st = $("walletStatusText");
+      if (st) { st.className = "status-msg status-err"; st.textContent = "Wallet error: " + (err?.message || "check manifest"); }
+      return false;
+    }
+  }
+
+  async function openWalletModalSafely() {
+    if (!initTonConnect()) {
+      showToast("Wallet SDK still loading — please tap again");
+      return;
+    }
+    closeModal("depositModal");
+    await new Promise((r) => setTimeout(r, 90));
+    try {
+      await state.tonConnectUI.openModal();
+    } catch (err) {
+      openModal("depositModal");
+      const msg = err?.message || "Could not open wallet modal";
+      const st = $("walletStatusText");
+      if (st) { st.className = "status-msg status-err"; st.textContent = msg; }
+      showToast(msg);
     }
   }
 
   $("openDepositBtn").addEventListener("click", () => {
     openModal("depositModal");
-    if (!state.tonConnectUI) initTonConnect();
+    initTonConnect();
+    updateWalletUI();
+  });
+
+  $("connectWalletBtn")?.addEventListener("click", async () => {
+    if (state.tonConnectUI && state.tonConnectUI.connected) {
+      try {
+        await state.tonConnectUI.disconnect();
+        state.connectedWallet = "";
+        updateWalletUI();
+        showToast("Wallet disconnected");
+      } catch (err) {
+        showToast("Disconnect failed");
+      }
+      return;
+    }
+    await openWalletModalSafely();
   });
 
   $("sendTonBtn").addEventListener("click", async () => {
     const amt = parseFloat($("depositAmountInput").value);
     if (!amt || amt <= 0) return showToast("Enter a valid gram amount");
-    if (!state.tonConnectUI) {
-      initTonConnect();
-    }
+    const targetAddr = state.depositWalletAddress || state.depositAddress;
     const nano = Math.round(amt * 1e9).toString();
-    if (!state.tonConnectUI) {
-      const deep = `ton://transfer/${encodeURIComponent(state.depositAddress)}?amount=${nano}&text=Paidsgame`;
+    const hasTc = initTonConnect();
+    if (!hasTc) {
+      const deep = `ton://transfer/${encodeURIComponent(targetAddr)}?amount=${nano}&text=Paidsgame`;
       if (tg && tg.openLink) tg.openLink(deep);
       else window.open(deep, "_blank");
       return;
     }
     if (!state.tonConnectUI.connected) {
-      closeModal("depositModal");
-      try {
-        await state.tonConnectUI.openModal();
-      } catch (err) {
-        const deep = `ton://transfer/${encodeURIComponent(state.depositAddress)}?amount=${nano}&text=Paidsgame`;
-        if (tg && tg.openLink) tg.openLink(deep);
-        else window.open(deep, "_blank");
-      }
+      await openWalletModalSafely();
       return;
     }
     try {
       await state.tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [{ address: state.depositAddress, amount: nano }],
+        messages: [{ address: targetAddr, amount: nano }],
       });
       showToast("Signed! Paste confirmed tx hash to verify.");
     } catch (err) {
-      showToast("Transaction cancelled or failed");
+      showToast("Transaction cancelled: " + (err?.message || "try again"));
     }
   });
 
@@ -456,11 +535,32 @@
     ctx.fillStyle = "#fff"; ctx.font = "800 30px -apple-system, sans-serif"; ctx.fillText("PAIDSGAME GIVEAWAY", 28, 120);
     ctx.fillStyle = "#7cb9ff"; ctx.font = "700 28px -apple-system, sans-serif"; ctx.fillText(prize.slice(0, 26), 28, 168);
     ctx.fillStyle = "rgba(232,240,255,0.85)"; ctx.font = "500 16px -apple-system, sans-serif"; ctx.fillText(`Hosted by ${host.slice(0, 28)}`, 28, 212);
-    ctx.fillStyle = "#092b6b"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(w-134, h-134, 96, 96, 24); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.font = "800 38px -apple-system, sans-serif"; ctx.textAlign = "center"; ctx.fillText((host.replace("@","")||"P")[0].toUpperCase(), w-86, h-72); ctx.textAlign = "left";
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(w-134, h-134, 96, 96, 24); ctx.clip();
+    if (state.hosterPfpImg && state.hosterPfpImg.complete && state.hosterPfpImg.naturalWidth > 0) {
+      ctx.drawImage(state.hosterPfpImg, w-134, h-134, 96, 96);
+    } else {
+      ctx.fillStyle = "#092b6b"; ctx.fillRect(w-134, h-134, 96, 96);
+      ctx.fillStyle = "#fff"; ctx.font = "800 38px -apple-system, sans-serif"; ctx.textAlign = "center"; ctx.fillText((host.replace("@","")||"P")[0].toUpperCase(), w-86, h-72); ctx.textAlign = "left";
+    }
+    ctx.restore();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(w-134, h-134, 96, 96, 24); ctx.stroke();
+  }
+  let hosterPfpTimer = null;
+  function refreshHosterPfp() {
+    clearTimeout(hosterPfpTimer);
+    hosterPfpTimer = setTimeout(() => {
+      const target = ($("gwHostedByInput").value || state.gwGroups[0] || "").trim();
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { state.hosterPfpImg = img; drawGiveawayBanner(); };
+      img.onerror = () => { state.hosterPfpImg = null; drawGiveawayBanner(); };
+      const hdr = state.initData ? `&initData=${encodeURIComponent(state.initData)}` : "";
+      img.src = `/api/hoster-pfp?target=${encodeURIComponent(target)}${hdr}`;
+    }, 550);
   }
   $("gwPrizeInput").addEventListener("input", drawGiveawayBanner);
-  $("gwHostedByInput").addEventListener("input", drawGiveawayBanner);
+  $("gwHostedByInput").addEventListener("input", () => { drawGiveawayBanner(); refreshHosterPfp(); });
 
   $("createGwBtn").addEventListener("click", async () => {
     if (!state.gwGroups.length) return showToast("Add at least 1 group with +");
@@ -478,7 +578,11 @@
         photo_data: state.gwPhotoData,
       }),
     });
-    if (data.ok) { showToast(`Giveaway #${data.id} launched!`); state.gwGroups = []; renderGwChips(); loadGiveaways(); }
+    if (data.ok) {
+      const pfpNote = data.used_hoster_pfp ? " with hoster PFP" : (data.posted_with_photo ? " with photo" : "");
+      showToast(`Giveaway #${data.id} launched${pfpNote}!`);
+      state.gwGroups = []; renderGwChips(); loadGiveaways();
+    }
     else showToast(data.error || "Failed");
   });
 
