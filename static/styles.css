@@ -316,3 +316,32 @@ tc-root,
   border-radius: 0;
   padding: 16px 14px 40px;
 }
+
+/* Owner Splash 2-Row Emoji Layout */
+.splash-friends.owner-two-rows {
+  flex-direction: column;
+  gap: 6px;
+}
+.splash-friends .friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.splash-friends.owner-two-rows .friend-emoji {
+  width: 82px;
+  height: 82px;
+}
+.splash-friends.owner-two-rows .friend-emoji.mid {
+  width: 96px;
+  height: 96px;
+  transform: translateY(-6px);
+}
+
+/* Stronger TON Connect Modal z-index inside Telegram WebView */
+body > div[data-tc-wallets-modal-container],
+tc-root,
+#tc-widget-root,
+[data-tc-modal] {
+  z-index: 99999 !important;
+}
