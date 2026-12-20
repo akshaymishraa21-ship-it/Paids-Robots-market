@@ -146,14 +146,14 @@ html, body {
 }
 .splash-friends.show { opacity: 1; transform: scale(1) translateY(0); }
 .friend-emoji {
-  width: 88px;
-  height: 88px;
+  width: 98px;
+  height: 98px;
   display: flex;
   align-items: center;
   justify-content: center;
   filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
 }
-.friend-emoji.mid { width: 102px; height: 102px; transform: translateY(-6px); }
+.friend-emoji.mid { width: 114px; height: 114px; transform: translateY(-8px); }
 
 .splash-skip { margin-top: 28px; padding: 8px 18px; font-size: 12px; }
 
@@ -292,3 +292,27 @@ html, body {
 .divider { height: 1px; background: rgba(255, 255, 255, 0.1); margin: 12px 0; }
 .badge-verified { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--accent-ok); background: rgba(56, 229, 155, 0.12); border: 1px solid rgba(56, 229, 155, 0.35); padding: 3px 8px; border-radius: var(--radius-pill); }
 .badge-pending { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--accent-warn); background: rgba(255, 184, 77, 0.12); border: 1px solid rgba(255, 184, 77, 0.35); padding: 3px 8px; border-radius: var(--radius-pill); }
+
+
+/* Fix: always show TON Connect modal ABOVE Mini App glass modals */
+#tc-widget-root,
+tc-root,
+[data-tc-modal],
+[data-tc-wallets-modal-container] {
+  position: relative;
+  z-index: 99999 !important;
+}
+
+/* Full-page NFT Gifts Market */
+#nftMarketModal {
+  padding: 0;
+  align-items: stretch;
+}
+#nftMarketModal .modal-sheet {
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
+  padding: 16px 14px 40px;
+}
