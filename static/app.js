@@ -178,42 +178,71 @@
     if (state.orderCategory) updateOrderSummary();
   }
 
-  // --- TON Connect ---
+  // --- TON Connect (Hardened with clear error & deep-link fallback) ---
   function initTonConnect() {
-    if (!window.TON_CONNECT_UI) return;
+    if (!window.TON_CONNECT_UI || !window.TON_CONNECT_UI.TonConnectUI) {
+      console.warn("TON_CONNECT_UI CDN failed to load");
+      return;
+    }
     try {
       state.tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
         manifestUrl: `${window.location.origin}/tonconnect-manifest.json`,
         buttonRootId: "tonConnectBtnHost",
-        actionsConfiguration: { twaReturnUrl: window.location.href },
       });
       state.tonConnectUI.onStatusChange(async (wallet) => {
-        if (wallet?.account?.address) {
+        if (wallet && wallet.account && wallet.account.address) {
           state.connectedWallet = wallet.account.address;
-          await api("/api/wallet/save", { method: "POST", body: JSON.stringify({ wallet_address: wallet.account.address }) });
-          showToast("Wallet connected");
+          await api("/api/wallet/save", {
+            method: "POST",
+            body: JSON.stringify({ wallet_address: wallet.account.address }),
+          });
+          showToast("Wallet connected!");
         }
       });
-    } catch (_) {}
+    } catch (err) {
+      console.error("TON Connect init error:", err);
+      showToast("Wallet init error: " + (err && err.message ? err.message : "check manifest"));
+    }
   }
 
-  $("openDepositBtn").addEventListener("click", () => openModal("depositModal"));
+  $("openDepositBtn").addEventListener("click", () => {
+    openModal("depositModal");
+    if (!state.tonConnectUI) initTonConnect();
+  });
+
   $("sendTonBtn").addEventListener("click", async () => {
     const amt = parseFloat($("depositAmountInput").value);
-    if (!amt || amt <= 0) return showToast("Enter valid amount");
-    if (!state.tonConnectUI) return showToast("Wallet SDK loading, try again");
+    if (!amt || amt <= 0) return showToast("Enter a valid gram amount");
+    if (!state.tonConnectUI) {
+      initTonConnect();
+    }
+    const nano = Math.round(amt * 1e9).toString();
+    if (!state.tonConnectUI) {
+      const deep = `ton://transfer/${encodeURIComponent(state.depositAddress)}?amount=${nano}&text=Paidsgame`;
+      if (tg && tg.openLink) tg.openLink(deep);
+      else window.open(deep, "_blank");
+      return;
+    }
     if (!state.tonConnectUI.connected) {
       closeModal("depositModal");
-      await state.tonConnectUI.openModal();
+      try {
+        await state.tonConnectUI.openModal();
+      } catch (err) {
+        const deep = `ton://transfer/${encodeURIComponent(state.depositAddress)}?amount=${nano}&text=Paidsgame`;
+        if (tg && tg.openLink) tg.openLink(deep);
+        else window.open(deep, "_blank");
+      }
       return;
     }
     try {
       await state.tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [{ address: state.depositAddress, amount: Math.round(amt * 1e9).toString() }],
+        messages: [{ address: state.depositAddress, amount: nano }],
       });
       showToast("Signed! Paste confirmed tx hash to verify.");
-    } catch (_) { showToast("Cancelled or failed"); }
+    } catch (err) {
+      showToast("Transaction cancelled or failed");
+    }
   });
 
   $("verifyTopupBtn").addEventListener("click", async () => {
