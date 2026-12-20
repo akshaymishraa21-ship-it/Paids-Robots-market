@@ -77,15 +77,43 @@ def health():
     return jsonify({"ok": True, "service": "paidsgame", "status": "alive"})
 
 
+_ton_dns_cache = {}
+
+
+def _resolve_ton_address(addr: str) -> str:
+    """Resolve a .ton DNS domain into a raw/user-friendly TON address for TON Connect transactions."""
+    if not addr:
+        return ""
+    clean = addr.strip()
+    if not clean.lower().endswith(".ton"):
+        return clean
+    key = clean.lower()
+    if key in _ton_dns_cache:
+        return _ton_dns_cache[key]
+    try:
+        r = requests.get(f"https://tonapi.io/v2/dns/{clean}/resolve", timeout=5)
+        if r.ok:
+            data = r.json()
+            wallet_addr = (data.get("wallet") or {}).get("address") or ""
+            if wallet_addr:
+                _ton_dns_cache[key] = wallet_addr
+                return wallet_addr
+    except Exception:
+        pass
+    return clean
+
+
 @app.route("/tonconnect-manifest.json")
 def tonconnect_manifest():
-    base_url = APP_URL or request.url_root.rstrip("/")
-    icon_file = "/static/assets/IMG_6132.jpg"
-    if not os.path.exists(os.path.join(STATIC_DIR, "assets", "IMG_6132.jpg")):
-        if os.path.exists(os.path.join(STATIC_DIR, "icon.png")):
-            icon_file = "/static/icon.png"
-        else:
-            icon_file = "/static/icon.svg"
+    base_url = (APP_URL or request.url_root).rstrip("/")
+    if base_url.startswith("http://") and "localhost" not in base_url and "127.0.0.1" not in base_url:
+        base_url = "https://" + base_url[len("http://"):]
+    if os.path.exists(os.path.join(STATIC_DIR, "icon.png")):
+        icon_file = "/static/icon.png"
+    elif os.path.exists(os.path.join(STATIC_DIR, "assets", "IMG_6132.jpg")):
+        icon_file = "/static/assets/IMG_6132.jpg"
+    else:
+        icon_file = "/static/icon.svg"
     return jsonify(
         {
             "url": base_url,
@@ -141,6 +169,7 @@ def api_me():
             "legacy_usd_balance": round(float(legacy_row["balance"]), 2) if legacy_row else 0.0,
             "wallet_address": row["wallet_address"] if row and row["wallet_address"] else "",
             "deposit_address": DEPOSIT_ADDRESS,
+            "deposit_wallet_address": _resolve_ton_address(DEPOSIT_ADDRESS),
             "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
             "demo_mode": get_setting("demo_mode", "0") == "1",
         }
@@ -560,6 +589,102 @@ def api_history():
 
 
 
+def _download_tg_file(file_id: str):
+    if not BOT_TOKEN or not file_id:
+        return None, ""
+    try:
+        rf = requests.get(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/getFile",
+            params={"file_id": file_id},
+            timeout=6,
+        ).json()
+        if not rf.get("ok"):
+            return None, ""
+        fpath = rf["result"].get("file_path") or ""
+        if not fpath:
+            return None, ""
+        img_resp = requests.get(f"https://api.telegram.org/file/bot{BOT_TOKEN}/{fpath}", timeout=10)
+        if not img_resp.ok or not img_resp.content:
+            return None, ""
+        mime = "image/png" if fpath.lower().endswith(".png") else "image/jpeg"
+        return img_resp.content, mime
+    except Exception:
+        return None, ""
+
+
+def _fetch_hoster_pfp_bytes(hosted_by: str, fallback_user_id: int = 0):
+    """Fetch real Telegram profile photo bytes from the hoster account/channel, falling back to creator pfp."""
+    if not BOT_TOKEN:
+        return None, ""
+    target = (hosted_by or "").strip()
+    # 1. Try getChat for @channel / @group / chat_id
+    if target:
+        chat_id = target if (target.startswith("-") or target.isdigit()) else f"@{target.lstrip('@')}"
+        try:
+            rc = requests.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChat",
+                params={"chat_id": chat_id},
+                timeout=6,
+            ).json()
+            if rc.get("ok"):
+                res = rc["result"]
+                big_id = (res.get("photo") or {}).get("big_file_id") or (res.get("photo") or {}).get("small_file_id")
+                if big_id:
+                    raw, mime = _download_tg_file(big_id)
+                    if raw:
+                        return raw, mime
+                if res.get("type") == "private" and res.get("id"):
+                    fallback_user_id = int(res["id"])
+        except Exception:
+            pass
+        # 2. Check local DB for user_id matching @username
+        clean_u = target.lstrip("@").lower()
+        if clean_u:
+            try:
+                conn, cursor = get_db()
+                cursor.execute("SELECT user_id FROM user_wallets WHERE LOWER(username)=? LIMIT 1", (clean_u,))
+                row = cursor.fetchone()
+                if not row:
+                    cursor.execute("SELECT user_id FROM active_chat_users WHERE LOWER(username)=? LIMIT 1", (clean_u,))
+                    row = cursor.fetchone()
+                conn.close()
+                if row and row["user_id"]:
+                    fallback_user_id = int(row["user_id"])
+            except Exception:
+                pass
+    # 3. Try getUserProfilePhotos for real user pfp
+    if fallback_user_id:
+        try:
+            rp = requests.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getUserProfilePhotos",
+                params={"user_id": int(fallback_user_id), "limit": 1},
+                timeout=6,
+            ).json()
+            photos = (rp.get("result") or {}).get("photos") or []
+            if photos and photos[0]:
+                file_id = photos[0][-1].get("file_id")
+                if file_id:
+                    raw, mime = _download_tg_file(file_id)
+                    if raw:
+                        return raw, mime
+        except Exception:
+            pass
+    return None, ""
+
+
+@app.route("/api/hoster-pfp", methods=["GET"])
+def api_hoster_pfp():
+    user = _get_auth_user()
+    target = (request.args.get("target") or "").strip()
+    fallback_id = int(user["id"]) if user and user.get("id") else 0
+    raw, mime = _fetch_hoster_pfp_bytes(target, fallback_id)
+    if not raw:
+        return jsonify({"ok": False, "error": "No pfp found"}), 404
+    resp = Response(raw, mimetype=mime or "image/jpeg")
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    return resp
+
+
 START_GW_EMOJIS = [
     ("5461151367559141950", "🎉"),
     ("5886397939256925831", "✨"),
@@ -733,9 +858,12 @@ def api_create_giveaway():
     conn.commit()
     conn.close()
 
-    # Post the giveaway directly into every target group/channel
+    # Post the giveaway directly into every target group/channel with real photo
     posted = []
     errors = []
+    msg_map = {}
+    used_hoster_pfp = False
+    posted_with_photo = False
     if BOT_TOKEN:
         bot_username = ""
         try:
@@ -746,18 +874,36 @@ def api_create_giveaway():
 
         deep_url = f"https://t.me/{bot_username}?startapp=gw_{gw_id}" if bot_username else (APP_URL or "https://paids-robots-market.onrender.com")
         caption = _build_gw_caption(gw_id, prize_text, description, hosted_by, end_time, 0, max_winners)
-        msg_map = {}
         reply_markup = json.dumps({
             "inline_keyboard": [[{"text": "Participate", "url": deep_url}]]
         })
 
         photo_bytes = None
+        photo_mime = "image/png"
         if photo_data and "," in photo_data:
             try:
-                photo_bytes = base64.b64decode(photo_data.split(",", 1)[1])
+                header, b64 = photo_data.split(",", 1)
+                if "jpeg" in header or "jpg" in header:
+                    photo_mime = "image/jpeg"
+                photo_bytes = base64.b64decode(b64)
             except Exception:
                 photo_bytes = None
 
+        # Automatically fetch real Telegram pfp of the hoster account if no gallery photo uploaded
+        if not photo_bytes:
+            pfp_bytes, pfp_mime = _fetch_hoster_pfp_bytes(hosted_by, int(user["id"]))
+            if pfp_bytes:
+                photo_bytes = pfp_bytes
+                photo_mime = pfp_mime or "image/jpeg"
+                used_hoster_pfp = True
+                encoded_pfp = f"data:{photo_mime};base64," + base64.b64encode(pfp_bytes).decode("ascii")
+                photo_data = encoded_pfp[:4_000_000]
+                c_pfp, cur_pfp = get_db()
+                cur_pfp.execute("UPDATE miniapp_giveaways SET photo_data=? WHERE id=?", (photo_data, gw_id))
+                c_pfp.commit()
+                c_pfp.close()
+
+        ext = "jpg" if "jpeg" in photo_mime else "png"
         for chat in target_chats:
             chat_id = chat if str(chat).startswith("-") or str(chat).isdigit() else f"@{str(chat).lstrip('@')}"
             try:
@@ -765,9 +911,11 @@ def api_create_giveaway():
                     r = requests.post(
                         f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
                         data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML", "reply_markup": reply_markup},
-                        files={"photo": ("giveaway.png", photo_bytes, "image/png")},
-                        timeout=10,
+                        files={"photo": (f"giveaway.{ext}", photo_bytes, photo_mime)},
+                        timeout=12,
                     ).json()
+                    if r.get("ok"):
+                        posted_with_photo = True
                 else:
                     r = requests.post(
                         f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -793,6 +941,8 @@ def api_create_giveaway():
         "end_time": end_time,
         "posted": posted,
         "errors": errors,
+        "used_hoster_pfp": used_hoster_pfp,
+        "posted_with_photo": posted_with_photo,
     })
 
 
