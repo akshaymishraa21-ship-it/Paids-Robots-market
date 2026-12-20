@@ -3,8 +3,7 @@
   if (tg) {
     tg.ready();
     tg.expand();
-    try { tg.setHeaderColor("#000000"); } catch (_) {}
-    try { tg.setBackgroundColor("#000000"); } catch (_) {}
+    try { tg.setHeaderColor("#000000"); tg.setBackgroundColor("#000000"); } catch (_) {}
   }
 
   const state = {
@@ -14,270 +13,249 @@
     depositAddress: "Disturborme.ton",
     tonConnectUI: null,
     connectedWallet: "",
-    selectedGroupCount: 2,
-    validatedTarget: null,
+    gwGroups: [],
+    activeJoinGwId: null,
     orderCategory: null,
+    recipientValid: false,
     snowRaf: null,
+    nyPhotoData: "",
+    gwPhotoData: "",
   };
 
   const $ = (id) => document.getElementById(id);
 
-  function showToast(msg, duration = 2600) {
+  function showToast(msg, ms = 2600) {
     const el = $("toast");
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.remove("show"), duration);
+    showToast._t = setTimeout(() => el.classList.remove("show"), ms);
   }
 
   async function api(path, options = {}) {
-    const headers = Object.assign(
-      { "Content-Type": "application/json" },
-      options.headers || {}
-    );
-    if (state.initData) {
-      headers["X-Telegram-Init-Data"] = state.initData;
-    }
+    const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    if (state.initData) headers["X-Telegram-Init-Data"] = state.initData;
     const res = await fetch(path, { ...options, headers });
     const data = await res.json().catch(() => ({ ok: false, error: "Invalid server response" }));
     return { status: res.status, data };
   }
 
-  // --- Splash Screen (~9s Non-Blocking) ---
+  // --- Load exact Telegram Custom/Premium Emojis via Bot API Proxy ---
+  async function renderCustomEmoji(el, emojiId) {
+    if (!el || !emojiId) return;
+    const url = `/api/custom-emoji/${emojiId}`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return;
+      const ext = (resp.headers.get("X-Emoji-Ext") || "").toLowerCase();
+      const ct = (resp.headers.get("Content-Type") || "").toLowerCase();
+      if (ext === "tgs" || ct.includes("gzip")) {
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const jsonStr = window.pako.inflate(buf, { to: "string" });
+        const animData = JSON.parse(jsonStr);
+        el.innerHTML = "";
+        window.lottie.loadAnimation({ container: el, renderer: "svg", loop: true, autoplay: true, animationData: animData });
+      } else if (ext === "webm" || ct.includes("video")) {
+        const blobUrl = URL.createObjectURL(await resp.blob());
+        el.innerHTML = `<video src="${blobUrl}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
+      } else {
+        const blobUrl = URL.createObjectURL(await resp.blob());
+        el.innerHTML = `<img src="${blobUrl}" alt="" style="width:100%;height:100%;object-fit:contain;" />`;
+      }
+    } catch (_) {}
+  }
+
+  function hydrateAllStaticEmojis() {
+    document.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+      renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+    });
+  }
+
+  // --- Borderless Splash Sequence ---
   function initSplash() {
     const overlay = $("splashOverlay");
     const row = $("splashBrandRow");
-    const slots = document.querySelectorAll(".slot-box");
+    const friends = $("splashFriends");
     const dismiss = () => overlay.classList.add("hidden");
-
     $("skipSplashBtn").addEventListener("click", dismiss);
-
-    setTimeout(() => row.classList.add("revealed"), 900);
-    setTimeout(() => slots[0] && slots[0].classList.add("active"), 2200);
-    setTimeout(() => slots[1] && slots[1].classList.add("active"), 4100);
-    setTimeout(() => slots[2] && slots[2].classList.add("active"), 6000);
-    setTimeout(dismiss, 8800);
+    setTimeout(() => row.classList.add("revealed"), 850);
+    setTimeout(() => friends.classList.add("show"), 2100);
+    setTimeout(dismiss, 8500);
   }
 
-  // --- Navigation ---
-  function initTabs() {
-    const items = document.querySelectorAll(".nav-item");
-    items.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
-        items.forEach((b) => b.classList.toggle("active", b === btn));
-        document.querySelectorAll(".tab-panel").forEach((p) => {
-          p.classList.toggle("active", p.id === `tab-${target}`);
-        });
-        $("snowCanvas").classList.toggle("visible", target === "newyear");
-        if (target === "giveaway") loadGiveaways();
-        if (target === "storage") loadStorage();
-        if (target === "newyear") startSnow();
-        if (tg && tg.HapticFeedback) {
-          try { tg.HapticFeedback.selectionChanged(); } catch (_) {}
-        }
-      });
-    });
+  // --- Tabs ---
+  function switchTab(tabName) {
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+    $("snowCanvas").classList.toggle("visible", tabName === "newyear");
+    if (tabName === "giveaway") loadGiveaways();
+    if (tabName === "storage") loadStorage();
+    if (tabName === "all") loadHistory();
+    if (tabName === "newyear") startSnow();
   }
+  document.querySelectorAll(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 
-  // --- Modals ---
-  function openModal(id) {
-    const el = $(id);
-    if (el) el.classList.add("open");
-  }
-  function closeModal(id) {
-    const el = $(id);
-    if (el) el.classList.remove("open");
-  }
-  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
-  });
-  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) backdrop.classList.remove("open");
-    });
-  });
+  function openModal(id) { $(id)?.classList.add("open"); }
+  function closeModal(id) { $(id)?.classList.remove("open"); }
+  document.querySelectorAll("[data-close-modal]").forEach((b) => b.addEventListener("click", () => closeModal(b.dataset.closeModal)));
+  document.querySelectorAll(".modal-backdrop").forEach((bd) => bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.remove("open"); }));
 
-  // --- Load User Profile & Balance ---
+  // --- Load User Profile & Owner Controls ---
   async function loadMe() {
     const { data } = await api("/api/me");
     if (!data.ok) {
-      // Fallback to Telegram client display data so UI shell still renders cleanly
-      const tgUser = tg && tg.initDataUnsafe ? tg.initDataUnsafe.user : null;
-      if (tgUser) {
-        renderAvatar(tgUser.photo_url, tgUser.first_name || "P");
-      }
+      const u = tg && tg.initDataUnsafe ? tg.initDataUnsafe.user : null;
+      if (u) renderAvatar(u.photo_url, u.first_name || "P");
       return;
     }
     state.me = data.user;
     state.depositAddress = data.deposit_address || "Disturborme.ton";
     state.connectedWallet = data.wallet_address || "";
-    $("gramBalanceVal").textContent = Number(data.gram_balance || 0).toFixed(4);
+    $("gramBalanceVal").textContent = `${Number(data.gram_balance || 0).toFixed(1)} gram`;
+    $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
     renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
-  }
 
-  function renderAvatar(photoUrl, fallbackName) {
-    const box = $("userAvatarBox");
-    if (photoUrl) {
-      box.innerHTML = `<img src="${photoUrl}" alt="avatar" />`;
+    if (data.maintenance_mode && !data.user.is_owner) {
+      $("maintOverlay").classList.add("visible");
     } else {
-      box.textContent = (fallbackName || "P").charAt(0).toUpperCase();
+      $("maintOverlay").classList.remove("visible");
+    }
+
+    if (data.user.is_owner) {
+      $("ownerBar").classList.add("visible");
+      $("toggleMaintBtn").textContent = data.maintenance_mode ? "Turn On Bot" : "Turn Off Bot";
+      $("toggleDemoBtn").textContent = `Demo Mode: ${data.demo_mode ? "ON" : "OFF"}`;
+      $("toggleMaintBtn").dataset.active = data.maintenance_mode ? "1" : "0";
+      $("toggleDemoBtn").dataset.active = data.demo_mode ? "1" : "0";
     }
   }
 
-  // --- Live Pricing (5-second UI refresh) ---
+  function renderAvatar(url, name) {
+    const box = $("userAvatarBox");
+    if (url) box.innerHTML = `<img src="${url}" alt="" />`;
+    else box.textContent = (name || "P").charAt(0).toUpperCase();
+  }
+
+  $("toggleMaintBtn").addEventListener("click", async () => {
+    const next = $("toggleMaintBtn").dataset.active !== "1";
+    const { data } = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({ maintenance_mode: next }) });
+    if (data.ok) {
+      $("toggleMaintBtn").dataset.active = data.maintenance_mode ? "1" : "0";
+      $("toggleMaintBtn").textContent = data.maintenance_mode ? "Turn On Bot" : "Turn Off Bot";
+      showToast(data.maintenance_mode ? "Bot turned OFF (Under Construction)" : "Bot turned ON");
+    }
+  });
+
+  $("toggleDemoBtn").addEventListener("click", async () => {
+    const next = $("toggleDemoBtn").dataset.active !== "1";
+    const { data } = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({ demo_mode: next }) });
+    if (data.ok) {
+      $("toggleDemoBtn").dataset.active = data.demo_mode ? "1" : "0";
+      $("toggleDemoBtn").textContent = `Demo Mode: ${data.demo_mode ? "ON" : "OFF"}`;
+      showToast(data.demo_mode ? "Demo Mode ON (Infinite rain)" : "Demo Mode OFF — demo stars cleared");
+      loadMe();
+    }
+  });
+
+  $("convertRainBtn").addEventListener("click", async () => {
+    const { data } = await api("/api/rain-stars/convert", { method: "POST" });
+    if (data.ok) {
+      showToast(`Converted ${data.converted_stars} stars to +${data.gram_gain} gram`);
+      loadMe();
+    } else showToast(data.error || "No stars to convert");
+  });
+
+  // --- Live Prices ---
   async function loadPrices() {
     const { data } = await api("/api/prices");
     if (!data.ok || !data.prices) return;
     state.prices = data.prices;
-    $("liveTonPrice").textContent = `1 Gram ≈ $${Number(data.prices.gram_usd).toFixed(2)}`;
+    $("liveTonPrice").textContent = `1 gram ≈ $${Number(data.prices.gram_usd).toFixed(2)}`;
     const s50 = data.prices.stars.presets["50"];
-    if (s50) $("priceStarsHint").textContent = `50 ≈ ${s50.gram} Gram`;
+    if (s50) $("priceStarsHint").textContent = `50 ≈ ${s50.gram} gram`;
     const p3 = data.prices.premium["3"];
-    if (p3) $("pricePremiumHint").textContent = `3m ≈ ${p3.gram} Gram`;
-    $("nyPostCost").textContent = Number(data.prices.newyear_anon_post_gram || 2).toFixed(2);
+    if (p3) $("pricePremiumHint").textContent = `3m ≈ ${p3.gram} gram`;
     if (state.orderCategory) updateOrderSummary();
   }
 
-  // --- TON Connect UI v2 ---
+  // --- TON Connect ---
   function initTonConnect() {
     if (!window.TON_CONNECT_UI) return;
     try {
-      const manifestUrl = `${window.location.origin}/tonconnect-manifest.json`;
       state.tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
-        manifestUrl,
+        manifestUrl: `${window.location.origin}/tonconnect-manifest.json`,
         buttonRootId: "tonConnectBtnHost",
-        actionsConfiguration: {
-          twaReturnUrl: window.location.href,
-        },
+        actionsConfiguration: { twaReturnUrl: window.location.href },
       });
       state.tonConnectUI.onStatusChange(async (wallet) => {
-        if (wallet && wallet.account && wallet.account.address) {
+        if (wallet?.account?.address) {
           state.connectedWallet = wallet.account.address;
-          await api("/api/wallet/save", {
-            method: "POST",
-            body: JSON.stringify({ wallet_address: wallet.account.address }),
-          });
+          await api("/api/wallet/save", { method: "POST", body: JSON.stringify({ wallet_address: wallet.account.address }) });
           showToast("Wallet connected");
         }
       });
-    } catch (e) {
-      console.warn("TON Connect init error:", e);
-    }
+    } catch (_) {}
   }
 
-  function updateWalletDeepLink() {
-    const amt = Math.max(0.01, parseFloat($("depositAmountInput").value) || 0.1);
-    const nano = Math.round(amt * 1e9);
-    $("walletDeepLink").href = `ton://transfer/${encodeURIComponent(state.depositAddress)}?amount=${nano}&text=Paidsgame`;
-  }
-
-  $("openDepositBtn").addEventListener("click", () => {
-    updateWalletDeepLink();
-    openModal("depositModal");
-  });
-  $("depositAmountInput").addEventListener("input", updateWalletDeepLink);
-
+  $("openDepositBtn").addEventListener("click", () => openModal("depositModal"));
   $("sendTonBtn").addEventListener("click", async () => {
     const amt = parseFloat($("depositAmountInput").value);
-    if (!amt || amt <= 0) return showToast("Enter a valid Gram amount");
-    if (!state.tonConnectUI || !state.tonConnectUI.connected) {
-      showToast("Connect wallet first or tap Open Wallet");
-      return;
-    }
+    if (!amt || amt <= 0) return showToast("Enter valid amount");
+    if (!state.tonConnectUI || !state.tonConnectUI.connected) return showToast("Connect your wallet first");
     try {
-      const nano = Math.round(amt * 1e9).toString();
-      const res = await state.tonConnectUI.sendTransaction({
+      await state.tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [{ address: state.depositAddress, amount: nano }],
+        messages: [{ address: state.depositAddress, amount: Math.round(amt * 1e9).toString() }],
       });
-      showToast("Transfer signed. Paste confirmed tx hash to verify.");
-      if (res && res.boc) {
-        $("depositTxHashInput").placeholder = "Wait ~5s, then paste confirmed tx hash from explorer";
-      }
-    } catch (_) {
-      showToast("Transaction cancelled or wallet unavailable");
-    }
+      showToast("Signed! Paste confirmed tx hash to verify.");
+    } catch (_) { showToast("Cancelled or failed"); }
   });
 
   $("verifyTopupBtn").addEventListener("click", async () => {
-    const txHash = $("depositTxHashInput").value.trim();
+    const tx_hash = $("depositTxHashInput").value.trim();
     const amount = parseFloat($("depositAmountInput").value);
-    if (!txHash) return showToast("Paste the confirmed on-chain tx hash");
-    if (!amount || amount <= 0) return showToast("Enter a valid deposit amount");
-
-    $("verifyTopupBtn").disabled = true;
-    $("verifyTopupBtn").textContent = "Verifying on-chain...";
-    const { data } = await api("/api/topup/verify", {
-      method: "POST",
-      body: JSON.stringify({
-        tx_hash: txHash,
-        amount,
-        sender_wallet: state.connectedWallet,
-      }),
-    });
-    $("verifyTopupBtn").disabled = false;
-    $("verifyTopupBtn").textContent = "Topup Balance";
-
+    if (!tx_hash) return showToast("Paste confirmed tx hash");
+    const { data } = await api("/api/topup/verify", { method: "POST", body: JSON.stringify({ tx_hash, amount, sender_wallet: state.connectedWallet }) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = Number(data.gram_balance).toFixed(4);
+      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
       $("depositTxHashInput").value = "";
-      showToast(`Verified +${data.credited_gram} Gram`);
+      showToast(`Verified +${data.credited_gram} gram`);
       closeModal("depositModal");
-    } else {
-      showToast(data.error || "Verification failed");
-    }
+    } else showToast(data.error || "Not confirmed yet");
   });
 
-  // --- Share & Earn Banner ---
   $("shareEarnBtn").addEventListener("click", () => {
-    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent("Join Paidsgame Market powered by @Paidsmarkets")}`;
-    if (tg && tg.openTelegramLink) tg.openTelegramLink(shareUrl);
-    else window.open(shareUrl, "_blank");
+    const url = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent("Join Paidsgame Market!")}`;
+    if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
   });
 
-  // --- Order Modal ---
+  // --- Stars & Premium Order Modal with User-Only Check & Custom Emojis ---
+  let userCheckTimer = null;
   document.querySelectorAll("[data-order-category]").forEach((card) => {
     card.addEventListener("click", () => {
       const cat = card.dataset.orderCategory;
       state.orderCategory = cat;
-      const titles = {
-        stars: "Order Telegram Stars",
-        premium: "Order Telegram Premium",
-        nft: "Order NFT Gift",
-        username: "Order Collectible Username",
-        number: "Order Anonymous Number",
-      };
-      $("orderModalTitle").textContent = titles[cat] || "Place Order";
+      state.recipientValid = false;
+      $("orderFormBody").style.display = "block";
+      $("orderSuccessBody").style.display = "none";
+      $("orderRecipientInput").value = "";
+      $("orderRecipientStatus").textContent = "";
+
+      const titles = { stars: "Telegram Stars", premium: "Telegram Premium", username: "Usernames", number: "Anonymous Numbers" };
+      $("orderModalTitle").textContent = titles[cat] || "Order";
+      $("orderTitleEmoji").innerHTML = "";
+      if (cat === "stars") renderCustomEmoji($("orderTitleEmoji"), "5895708410447401643");
+      if (cat === "premium") renderCustomEmoji($("orderTitleEmoji"), "5434085514451895232");
+
       const dyn = $("orderDynamicFields");
       if (cat === "stars") {
-        dyn.innerHTML = `
-          <div class="form-group">
-            <label class="form-label">Stars Quantity (50 – 10,000)</label>
-            <input id="orderQtyInput" class="glass-input" type="number" min="50" max="10000" value="100" />
-          </div>`;
+        dyn.innerHTML = `<div class="form-group"><label class="form-label">Stars (50–10,000)</label><input id="orderQtyInput" class="glass-input" type="number" min="50" max="10000" value="100" /></div>`;
         $("orderQtyInput").addEventListener("input", updateOrderSummary);
       } else if (cat === "premium") {
-        dyn.innerHTML = `
-          <div class="form-group">
-            <label class="form-label">Plan Duration</label>
-            <select id="orderMonthsSelect" class="glass-select">
-              <option value="3">3 Months</option>
-              <option value="6">6 Months</option>
-              <option value="12">12 Months</option>
-            </select>
-          </div>`;
+        dyn.innerHTML = `<div class="form-group"><label class="form-label">Plan</label><select id="orderMonthsSelect" class="glass-select"><option value="3">3 Months</option><option value="6">6 Months</option><option value="12">12 Months</option></select></div>`;
         $("orderMonthsSelect").addEventListener("change", updateOrderSummary);
       } else {
-        dyn.innerHTML = `
-          <div class="form-group">
-            <label class="form-label">Listing Name / Link</label>
-            <input id="orderItemTitleInput" class="glass-input" type="text" placeholder="Getgems / Fragment URL or item name" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Listing Price (Gram)</label>
-            <input id="orderCustomPriceInput" class="glass-input" type="number" step="0.01" min="0.01" value="1" />
-          </div>`;
+        dyn.innerHTML = `<div class="form-group"><label class="form-label">Item Link / Handle</label><input id="orderItemTitleInput" class="glass-input" placeholder="Link or username" /></div><div class="form-group"><label class="form-label">Price (gram)</label><input id="orderCustomPriceInput" class="glass-input" type="number" step="0.01" value="1" /></div>`;
         $("orderCustomPriceInput").addEventListener("input", updateOrderSummary);
       }
       updateOrderSummary();
@@ -285,357 +263,331 @@
     });
   });
 
+  $("orderRecipientInput").addEventListener("input", () => {
+    clearTimeout(userCheckTimer);
+    const val = $("orderRecipientInput").value.trim();
+    const st = $("orderRecipientStatus");
+    state.recipientValid = false;
+    if (!val) { st.textContent = ""; return; }
+    st.className = "status-msg";
+    st.textContent = "Checking user profile...";
+    userCheckTimer = setTimeout(async () => {
+      const { data } = await api(`/api/validate-user?username=${encodeURIComponent(val)}`);
+      if (data.valid) {
+        state.recipientValid = true;
+        st.className = "status-msg status-ok";
+        st.textContent = `Valid user: ${data.username}`;
+      } else {
+        st.className = "status-msg status-err";
+        st.textContent = data.error || "Only user profiles allowed";
+      }
+    }, 650);
+  });
+
   function updateOrderSummary() {
+    if (!state.prices) return;
     const cat = state.orderCategory;
-    const sum = $("orderSummary");
-    if (!state.prices) {
-      sum.textContent = "Loading live prices...";
-      return;
-    }
     if (cat === "stars") {
       const qty = Math.max(50, Math.min(10000, parseInt($("orderQtyInput")?.value || "100", 10)));
-      const total = (qty * state.prices.stars.gram_per_star).toFixed(4);
-      sum.innerHTML = `<strong>${qty} Stars</strong> • Total: <strong>${total} Gram</strong>`;
+      $("orderSummary").innerHTML = `<strong>${qty} Stars</strong> • ${(qty * state.prices.stars.gram_per_star).toFixed(4)} gram`;
     } else if (cat === "premium") {
       const m = $("orderMonthsSelect")?.value || "3";
-      const p = state.prices.premium[m];
-      sum.innerHTML = `<strong>Premium ${m} Months</strong> • Total: <strong>${p.gram} Gram</strong> ($${p.usd})`;
+      $("orderSummary").innerHTML = `<strong>Premium ${m}m</strong> • ${state.prices.premium[m].gram} gram`;
     } else {
-      const price = parseFloat($("orderCustomPriceInput")?.value || "0") || 0;
-      sum.innerHTML = `Total: <strong>${price.toFixed(4)} Gram</strong>`;
+      $("orderSummary").innerHTML = `Total: <strong>${(parseFloat($("orderCustomPriceInput")?.value || "0") || 0).toFixed(2)} gram</strong>`;
     }
   }
 
   $("confirmOrderBtn").addEventListener("click", async () => {
     const cat = state.orderCategory;
     const recipient = $("orderRecipientInput").value.trim();
-    const delivery_details = $("orderNotesInput").value.trim();
-    if (!recipient) return showToast("Enter a recipient @username or address");
-
-    const payload = { category: cat, recipient, delivery_details };
+    if (!recipient) return showToast("Enter recipient @username");
+    if ((cat === "stars" || cat === "premium") && !state.recipientValid) {
+      return showToast("Recipient must be a verified user profile");
+    }
+    const payload = { category: cat, recipient, delivery_details: $("orderNotesInput").value.trim() };
     if (cat === "stars") payload.quantity = parseInt($("orderQtyInput").value || "100", 10);
     else if (cat === "premium") payload.months = $("orderMonthsSelect").value;
-    else {
-      payload.item_title = $("orderItemTitleInput").value.trim() || `${cat.toUpperCase()} Order`;
-      payload.unit_price_gram = parseFloat($("orderCustomPriceInput").value || "0");
-    }
+    else { payload.item_title = $("orderItemTitleInput").value.trim() || cat; payload.unit_price_gram = parseFloat($("orderCustomPriceInput").value || "0"); }
 
-    const { data } = await api("/api/orders", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    const { data } = await api("/api/orders", { method: "POST", body: JSON.stringify(payload) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = Number(data.gram_balance).toFixed(4);
-      showToast(`Order #${data.order_id} placed`);
-      closeModal("orderModal");
-    } else {
-      showToast(data.error || "Order failed");
-    }
+      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("orderFormBody").style.display = "none";
+      $("orderSuccessBody").style.display = "block";
+      $("orderSuccessEmoji").innerHTML = "";
+      $("orderThanksEmoji").innerHTML = "";
+      if (cat === "stars") {
+        $("orderSuccessTitle").textContent = "Stars are bought!!";
+        renderCustomEmoji($("orderSuccessEmoji"), "5897501460509234625");
+        renderCustomEmoji($("orderThanksEmoji"), "5809974287624313367");
+      } else if (cat === "premium") {
+        $("orderSuccessTitle").textContent = "Premium is bought!";
+        renderCustomEmoji($("orderSuccessEmoji"), "5985436290215057326");
+      } else {
+        $("orderSuccessTitle").textContent = "Order Placed!";
+      }
+    } else showToast(data.error || "Order failed");
   });
+  $("orderOkBtn").addEventListener("click", () => closeModal("orderModal"));
 
-  // --- Giveaway Studio: 1s Validator + AI Banner Canvas ---
-  let validateTimer = null;
-  $("gwTargetInput").addEventListener("input", () => {
-    clearTimeout(validateTimer);
-    const val = $("gwTargetInput").value.trim();
-    const status = $("gwValidateStatus");
-    if (!val) {
-      status.textContent = "";
-      state.validatedTarget = null;
+  // --- NFT Gifts Market (2-column curved cards) ---
+  $("openNftMarketBtn").addEventListener("click", () => { openModal("nftMarketModal"); loadNftMarket(); });
+  $("nftAddGiftsShortcut").addEventListener("click", () => { closeModal("nftMarketModal"); switchTab("storage"); });
+  ["nftFilterName", "nftFilterModel", "nftFilterColor"].forEach((id) => $(id).addEventListener("input", loadNftMarket));
+
+  async function loadNftMarket() {
+    const q = new URLSearchParams({ nft: $("nftFilterName").value, model: $("nftFilterModel").value, color: $("nftFilterColor").value });
+    const { data } = await api(`/api/nft-market?${q.toString()}`);
+    const grid = $("nftMarketGrid");
+    if (!data.ok || !data.items.length) {
+      grid.innerHTML = `<div class="card glass small-note" style="grid-column:span 2;text-align:center;">No NFT gifts listed yet. Tap Add Gifts to list yours!</div>`;
       return;
     }
-    status.className = "status-msg";
-    status.textContent = "Checking chat...";
-    validateTimer = setTimeout(async () => {
-      const { data } = await api(`/api/validate-chat?target=${encodeURIComponent(val)}`);
-      if (data.valid) {
-        state.validatedTarget = data;
-        status.className = "status-msg status-ok";
-        status.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6L9 17l-5-5"/></svg> Verified ${data.type}: ${data.title}`;
-        drawGiveawayBanner();
-      } else {
-        state.validatedTarget = null;
-        status.className = "status-msg status-err";
-        status.textContent = data.error || "Blocked or invalid chat";
-      }
-    }, 1000);
+    const isOwner = state.me && state.me.is_owner;
+    grid.innerHTML = data.items.map((item) => `
+      <div class="nft-card glass">
+        <div class="nft-img-wrap">
+          ${item.preview_image ? `<img src="${item.preview_image}" alt="${item.title}" />` : `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/></svg>`}
+        </div>
+        <div class="cat-title" style="font-size:13px;">${item.title}</div>
+        <div class="small-note">${item.model_name} • ${item.color_name}</div>
+        <div class="cat-price">${Number(item.listing_price_gram).toFixed(2)} gram</div>
+        <button class="glass-btn primary full" style="padding:7px;" onclick="window.__buyNft(${item.id}, '${item.title.replace(/'/g, "")}', ${item.listing_price_gram})">Buy</button>
+        <div style="display:flex;gap:5px;margin-top:4px;">
+          <a class="glass-btn" style="flex:1;padding:5px;font-size:10px;" href="https://t.me/${(item.username || 'disturbor').replace('@','')}" target="_blank" rel="noopener">Seller</a>
+          <a class="glass-btn" style="flex:1;padding:5px;font-size:10px;" href="https://t.me/disturbor" target="_blank" rel="noopener">@disturbor</a>
+        </div>
+        ${isOwner ? `<button class="glass-btn danger full" style="padding:6px;font-size:11px;" onclick="window.__delNft(${item.id})">Remove</button>` : ""}
+      </div>`).join("");
+  }
+
+  window.__buyNft = async (id, title, price) => {
+    if (!confirm(`Are you sure you want to buy "${title}" for ${price} gram?`)) return;
+    const { data } = await api(`/api/nft-market/${id}/buy`, { method: "POST" });
+    if (data.ok) {
+      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      showToast(`Bought ${data.item_title}! Added to Inventory.`);
+      loadNftMarket();
+    } else showToast(data.error || "Purchase failed");
+  };
+
+  window.__delNft = async (id) => {
+    const { data } = await api(`/api/nft-market/${id}`, { method: "DELETE" });
+    if (data.ok) { showToast("Removed from market"); loadNftMarket(); }
+  };
+
+  // --- Giveaway + button (up to 7 groups) & Checklist ---
+  $("addGwGroupBtn").addEventListener("click", async () => {
+    const val = $("gwTargetInput").value.trim();
+    const st = $("gwValidateStatus");
+    if (!val) return;
+    if (state.gwGroups.length >= 7) return showToast("Maximum 7 groups allowed");
+    st.className = "status-msg";
+    st.textContent = "Checking chat & bot admin status...";
+    const { data } = await api(`/api/validate-chat?target=${encodeURIComponent(val)}&require_admin=1`);
+    if (!data.valid) { st.className = "status-msg status-err"; st.textContent = data.error || "Invalid chat"; return; }
+    if (!data.is_bot_admin) { st.className = "status-msg status-warn"; st.textContent = "Add bot as admin first in this group/channel!"; return; }
+    const handle = data.username ? `@${data.username}` : String(data.id);
+    if (!state.gwGroups.includes(handle)) state.gwGroups.push(handle);
+    $("gwTargetInput").value = "";
+    st.className = "status-msg status-ok";
+    st.textContent = `Added ${data.title} (${state.gwGroups.length}/7)`;
+    renderGwChips();
+    drawGiveawayBanner();
   });
 
-  document.querySelectorAll("#gwCountRow .pill-choice").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#gwCountRow .pill-choice").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.selectedGroupCount = parseInt(btn.dataset.groups, 10);
-    });
+  function renderGwChips() {
+    $("gwGroupsList").innerHTML = state.gwGroups.map((g, i) => `<span class="group-chip">${g} <button type="button" onclick="window.__rmGwGroup(${i})">×</button></span>`).join("");
+  }
+  window.__rmGwGroup = (i) => { state.gwGroups.splice(i, 1); renderGwChips(); };
+
+  $("gwPhotoInput").addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (!f) { state.gwPhotoData = ""; return; }
+    const r = new FileReader();
+    r.onload = () => { state.gwPhotoData = r.result; };
+    r.readAsDataURL(f);
   });
 
   function drawGiveawayBanner() {
-    const canvas = $("gwBannerCanvas");
-    const ctx = canvas.getContext("2d");
-    const w = canvas.width, h = canvas.height;
+    const c = $("gwBannerCanvas"), ctx = c.getContext("2d");
+    const w = c.width, h = c.height;
     const prize = ($("gwPrizeInput").value || "500 Telegram Stars").trim();
-    const host = state.validatedTarget ? state.validatedTarget.title : "@Paidsmarkets";
-
-    // Base dark blue gradient
+    const host = ($("gwHostedByInput").value || state.gwGroups[0] || "@Paidsmarkets").trim();
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#000000");
-    g.addColorStop(0.55, "#05132e");
-    g.addColorStop(1, "#0c3b8c");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-
-    // Curved dark wave overlay
-    ctx.fillStyle = "rgba(9, 43, 107, 0.55)";
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.62);
-    ctx.bezierCurveTo(w * 0.28, h * 0.42, w * 0.68, h * 0.85, w, h * 0.52);
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
-
-    // Subtle glass border frame
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
-
-    // Gemini sparkle badge (top left)
-    ctx.fillStyle = "rgba(255,255,255,0.12)";
-    ctx.beginPath();
-    ctx.roundRect(28, 28, 128, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = "#7cb9ff";
-    ctx.beginPath();
-    ctx.moveTo(46, 36);
-    ctx.lineTo(49, 43);
-    ctx.lineTo(56, 45);
-    ctx.lineTo(49, 47);
-    ctx.lineTo(46, 54);
-    ctx.lineTo(43, 47);
-    ctx.lineTo(36, 45);
-    ctx.lineTo(43, 43);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#f5f8ff";
-    ctx.font = "600 13px -apple-system, sans-serif";
-    ctx.fillText("AI Banner", 64, 50);
-
-    // Title + Prize
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 30px -apple-system, sans-serif";
-    ctx.fillText("PAIDSGAME GIVEAWAY", 28, 128);
-
-    ctx.fillStyle = "#7cb9ff";
-    ctx.font = "700 28px -apple-system, sans-serif";
-    ctx.fillText(prize.slice(0, 28), 28, 176);
-
-    ctx.fillStyle = "rgba(226,236,255,0.82)";
-    ctx.font = "500 16px -apple-system, sans-serif";
-    ctx.fillText(`Hosted by ${host.slice(0, 32)}`, 28, 218);
-
-    // Rounded white-bordered host avatar placeholder (right)
-    ctx.fillStyle = "#092b6b";
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(w - 134, h - 134, 96, 96, 24);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 38px -apple-system, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText((host.replace("@", "") || "P").charAt(0).toUpperCase(), w - 86, h - 72);
-    ctx.textAlign = "left";
+    g.addColorStop(0, "#000000"); g.addColorStop(0.55, "#05132e"); g.addColorStop(1, "#0c3b8c");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(9,43,107,0.55)"; ctx.beginPath(); ctx.moveTo(0, h*0.62); ctx.bezierCurveTo(w*0.28, h*0.42, w*0.68, h*0.85, w, h*0.52); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "800 30px -apple-system, sans-serif"; ctx.fillText("PAIDSGAME GIVEAWAY", 28, 120);
+    ctx.fillStyle = "#7cb9ff"; ctx.font = "700 28px -apple-system, sans-serif"; ctx.fillText(prize.slice(0, 26), 28, 168);
+    ctx.fillStyle = "rgba(232,240,255,0.85)"; ctx.font = "500 16px -apple-system, sans-serif"; ctx.fillText(`Hosted by ${host.slice(0, 28)}`, 28, 212);
+    ctx.fillStyle = "#092b6b"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(w-134, h-134, 96, 96, 24); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "800 38px -apple-system, sans-serif"; ctx.textAlign = "center"; ctx.fillText((host.replace("@","")||"P")[0].toUpperCase(), w-86, h-72); ctx.textAlign = "left";
   }
-
   $("gwPrizeInput").addEventListener("input", drawGiveawayBanner);
+  $("gwHostedByInput").addEventListener("input", drawGiveawayBanner);
 
   $("createGwBtn").addEventListener("click", async () => {
-    const rawTargets = $("gwTargetInput").value.trim();
-    if (!rawTargets) return showToast("Enter target group(s) or channel(s)");
+    if (!state.gwGroups.length) return showToast("Add at least 1 group with +");
     const prize_text = $("gwPrizeInput").value.trim();
-    if (!prize_text) return showToast("Enter a prize description");
-
-    const targets = rawTargets.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!prize_text) return showToast("Enter prize description");
     const { data } = await api("/api/giveaways", {
       method: "POST",
       body: JSON.stringify({
-        target_chats: targets,
+        target_chats: state.gwGroups,
+        hosted_by: $("gwHostedByInput").value.trim(),
         prize_text,
         duration_minutes: parseInt($("gwDurationInput").value || "60", 10),
         max_winners: parseInt($("gwWinnersInput").value || "1", 10),
-        use_ai_banner: !$("gwPhotoInput").files.length,
+        photo_data: state.gwPhotoData,
       }),
     });
-    if (data.ok) {
-      showToast(`Giveaway #${data.id} launched`);
-      loadGiveaways();
-    } else {
-      showToast(data.error || "Failed to launch giveaway");
-    }
+    if (data.ok) { showToast(`Giveaway #${data.id} launched!`); state.gwGroups = []; renderGwChips(); loadGiveaways(); }
+    else showToast(data.error || "Failed");
   });
 
   async function loadGiveaways() {
     const { data } = await api("/api/giveaways");
     const host = $("giveawayList");
-    if (!data.ok || !data.giveaways.length) {
-      host.innerHTML = `<div class="card glass small-note">No active mini-app giveaways yet.</div>`;
-      return;
-    }
+    if (!data.ok || !data.giveaways.length) { host.innerHTML = `<div class="card glass small-note">No active giveaways yet.</div>`; return; }
     const isOwner = state.me && state.me.is_owner;
-    host.innerHTML = data.giveaways
-      .map(
-        (g) => `
+    host.innerHTML = data.giveaways.map((g) => `
       <div class="card glass">
-        <div class="row-between" style="margin-bottom:6px;">
-          <div class="cat-title">${g.prize_text}</div>
-          <span class="${g.status === "active" ? "badge-verified" : "badge-pending"}">${g.status}</span>
-        </div>
-        <div class="small-note" style="margin-bottom:10px;">
-          Entries: ${g.entries} • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")}
-          ${g.winners && g.winners.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}
-        </div>
-        ${
-          g.status === "active"
-            ? `<div style="display:flex;gap:8px;">
-                <button class="glass-btn primary" style="flex:1;" onclick="window.__joinGw(${g.id})">Participate</button>
-                ${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}
-              </div>`
-            : ""
-        }
-      </div>`
-      )
-      .join("");
+        <div class="row-between" style="margin-bottom:6px;"><div class="cat-title">${g.prize_text}</div><span class="${g.status==="active"?"badge-verified":"badge-pending"}">${g.status}</span></div>
+        <div class="small-note" style="margin-bottom:10px;">Entries: ${g.entries} • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
+        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn primary" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">Participate</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : ""}
+      </div>`).join("");
   }
 
-  window.__joinGw = async (id) => {
-    const { data } = await api(`/api/giveaways/${id}/participate`, { method: "POST" });
-    if (data.ok) {
-      showToast(`Entered! Total entries: ${data.entries}`);
-      loadGiveaways();
-    } else {
-      showToast(data.error || "Could not join");
-    }
+  window.__openJoinGw = (id, encoded) => {
+    state.activeJoinGwId = id;
+    const chats = JSON.parse(decodeURIComponent(encoded));
+    $("gwJoinChecklist").innerHTML = chats.map((c) => `
+      <div class="row-between card glass" style="margin:0;padding:10px 12px;">
+        <a href="https://t.me/${c.replace("@","")}" target="_blank" style="color:#fff;text-decoration:none;font-weight:600;">${c}</a>
+        <span data-check-chat="${c}" class="badge-pending">Tap after join</span>
+      </div>`).join("");
+    openModal("gwJoinModal");
   };
+
+  $("gwCheckVerifyBtn").addEventListener("click", async () => {
+    if (!state.activeJoinGwId) return;
+    const { data } = await api(`/api/giveaways/${state.activeJoinGwId}/participate`, { method: "POST" });
+    if (data.checks) {
+      data.checks.forEach((ck) => {
+        const badge = document.querySelector(`[data-check-chat="${ck.chat}"]`);
+        if (badge) { badge.className = ck.joined ? "badge-verified" : "badge-pending"; badge.textContent = ck.joined ? "✓ Joined" : "Not joined"; }
+      });
+    }
+    if (data.ok) { showToast(`Ticket granted! ${data.bonus_hint}`); closeModal("gwJoinModal"); loadGiveaways(); }
+    else showToast(data.error || "Join all groups first");
+  });
 
   window.__pickGw = async (id) => {
     const { data } = await api(`/api/giveaways/${id}/pick-winner`, { method: "POST", body: "{}" });
-    if (data.ok) {
-      showToast(`Winners: ${data.winners.join(", ")}`);
-      loadGiveaways();
-    } else {
-      showToast(data.error || "Failed to pick winner");
-    }
+    if (data.ok) { showToast(`Winners: ${data.winners.join(", ")}`); loadGiveaways(); }
   };
 
-  // --- New Year Snowfall & Anonymous Post ---
+  // --- History (Privacy masked for public, full for @disturbor) ---
+  async function loadHistory() {
+    const { data } = await api("/api/history");
+    const host = $("historyList");
+    if (!data.ok || !data.items.length) { host.innerHTML = `<div class="card glass small-note">No activity yet.</div>`; return; }
+    host.innerHTML = data.items.map((h) => `
+      <div class="card glass" style="padding:11px 13px;margin-bottom:8px;">
+        <div class="row-between"><strong>${h.display_user}</strong><span class="cat-price">${h.amount_label}</span></div>
+        <div class="small-note">${h.action}: ${h.details} • ${h.created_at}</div>
+      </div>`).join("");
+  }
+
+  // --- New Year (10 gram + gallery photo) ---
+  $("nyPhotoFile").addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (!f) { state.nyPhotoData = ""; return; }
+    const r = new FileReader();
+    r.onload = () => { state.nyPhotoData = r.result; };
+    r.readAsDataURL(f);
+  });
+
+  $("submitNyPostBtn").addEventListener("click", async () => {
+    const description = $("nyDesc").value.trim();
+    if (!description) return showToast("Write your message first");
+    const { data } = await api("/api/newyear-post", { method: "POST", body: JSON.stringify({ description, photo_data: state.nyPhotoData }) });
+    if (data.ok) {
+      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("nyDesc").value = ""; $("nyPhotoFile").value = ""; state.nyPhotoData = "";
+      showToast("Posted anonymously to @Joiwi!");
+    } else showToast(data.error || "Failed");
+  });
+
+  // --- Storage Empty State (Plane watermark + Add Gifts note) ---
+  async function loadStorage() {
+    const { data } = await api("/api/storage");
+    const host = $("storageList");
+    if (!data.ok || !data.items.length) {
+      host.innerHTML = `
+        <div class="card glass storage-empty">
+          <svg class="plane-watermark" width="84" height="84" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.3"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          <div class="cat-title" style="margin-bottom:6px;">No gift found</div>
+          <p class="small-note" style="margin-bottom:14px;">Send link in bot to add without sending NFT or send your NFT to @disturbor to get uploaded</p>
+          <button class="glass-btn primary" type="button" onclick="document.getElementById('storageUrlInput').focus()">Add Gifts</button>
+        </div>`;
+      return;
+    }
+    host.innerHTML = `<div class="nft-grid">${data.items.map((item) => `
+      <div class="nft-card glass">
+        <div class="nft-img-wrap">
+          ${item.preview_image ? `<img src="${item.preview_image}" alt="" />` : `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/></svg>`}
+        </div>
+        <div class="cat-title" style="font-size:12.5px;">${item.title}</div>
+        <div class="small-note">${item.model_name} • ${item.color_name}</div>
+        <div class="cat-price">${Number(item.listing_price_gram||0).toFixed(2)} gram</div>
+        ${item.verified ? `<span class="badge-verified">Verified</span>` : `<span class="badge-pending">Pending</span>`}
+      </div>`).join("")}</div>`;
+  }
+
+  $("addStorageBtn").addEventListener("click", async () => {
+    const gift_url = $("storageUrlInput").value.trim();
+    if (!gift_url) return showToast("Paste NFT/gift link");
+    const { data } = await api("/api/storage", {
+      method: "POST",
+      body: JSON.stringify({
+        gift_url,
+        model_name: $("storageModelInput").value.trim() || "Classic",
+        color_name: $("storageColorInput").value.trim() || "Blue",
+        listing_price_gram: parseFloat($("storagePriceInput").value || "0"),
+      }),
+    });
+    if (data.ok) {
+      $("storageUrlInput").value = ""; $("storageModelInput").value = ""; $("storageColorInput").value = ""; $("storagePriceInput").value = "";
+      showToast("Added to Storage!");
+      loadStorage();
+    } else showToast(data.error || "Failed");
+  });
+
+  $("supportDisturborBtn").addEventListener("click", () => {
+    const url = "https://t.me/disturbor";
+    if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
+  });
+
   function startSnow() {
     if (state.snowRaf) return;
-    const canvas = $("snowCanvas");
-    const ctx = canvas.getContext("2d");
-    const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    const flakes = Array.from({ length: 42 }, () => ({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      r: 1 + Math.random() * 2.4,
-      s: 0.5 + Math.random() * 1.1,
-    }));
+    const c = $("snowCanvas"), ctx = c.getContext("2d");
+    const resize = () => { c.width = window.innerWidth; c.height = window.innerHeight; };
+    resize(); window.addEventListener("resize", resize);
+    const flakes = Array.from({ length: 42 }, () => ({ x: Math.random()*c.width, y: Math.random()*c.height, r: 1+Math.random()*2.3, s: 0.5+Math.random()*1.1 }));
     const tick = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "rgba(235, 244, 255, 0.72)";
-      flakes.forEach((f) => {
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
-        f.y += f.s;
-        f.x += Math.sin(f.y * 0.01) * 0.4;
-        if (f.y > canvas.height) {
-          f.y = -4;
-          f.x = Math.random() * canvas.width;
-        }
-      });
+      ctx.clearRect(0, 0, c.width, c.height); ctx.fillStyle = "rgba(235,244,255,0.7)";
+      flakes.forEach((f) => { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI*2); ctx.fill(); f.y += f.s; if (f.y > c.height) { f.y = -4; f.x = Math.random()*c.width; } });
       state.snowRaf = requestAnimationFrame(tick);
     };
     tick();
   }
 
-  $("submitNyPostBtn").addEventListener("click", async () => {
-    const description = $("nyDesc").value.trim();
-    const photo_url = $("nyPhotoUrl").value.trim();
-    if (!description) return showToast("Write a message first");
-    const { data } = await api("/api/newyear-post", {
-      method: "POST",
-      body: JSON.stringify({ description, photo_url }),
-    });
-    if (data.ok) {
-      $("gramBalanceVal").textContent = Number(data.gram_balance).toFixed(4);
-      $("nyDesc").value = "";
-      $("nyPhotoUrl").value = "";
-      showToast("Anonymous post queued for @Joiwi");
-    } else {
-      showToast(data.error || "Failed to publish");
-    }
-  });
-
-  // --- Storage Tab ---
-  async function loadStorage() {
-    const { data } = await api("/api/storage");
-    const host = $("storageList");
-    if (!data.ok || !data.items.length) {
-      host.innerHTML = `<div class="card glass small-note">No NFT gifts stored yet. Submit a link above or in bot DM.</div>`;
-      return;
-    }
-    host.innerHTML = data.items
-      .map(
-        (item) => `
-      <div class="card glass">
-        <div class="row-between" style="margin-bottom:6px;">
-          <div class="cat-title">${item.title}</div>
-          ${
-            item.verified
-              ? `<span class="badge-verified"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6L9 17l-5-5"/></svg> Verified</span>`
-              : `<span class="badge-pending">Pending</span>`
-          }
-        </div>
-        <div class="small-note" style="word-break:break-all;">${item.gift_url}</div>
-        <div class="cat-price" style="margin-top:6px;">${Number(item.listing_price_gram || 0).toFixed(2)} Gram</div>
-      </div>`
-      )
-      .join("");
-  }
-
-  $("addStorageBtn").addEventListener("click", async () => {
-    const gift_url = $("storageUrlInput").value.trim();
-    const listing_price_gram = parseFloat($("storagePriceInput").value || "0");
-    if (!gift_url) return showToast("Paste an NFT/gift link");
-    const { data } = await api("/api/storage", {
-      method: "POST",
-      body: JSON.stringify({ gift_url, listing_price_gram }),
-    });
-    if (data.ok) {
-      $("storageUrlInput").value = "";
-      $("storagePriceInput").value = "";
-      showToast("Added to Storage (pending verification)");
-      loadStorage();
-    } else {
-      showToast(data.error || "Failed to add item");
-    }
-  });
-
-  $("supportDisturborBtn").addEventListener("click", () => {
-    const url = "https://t.me/disturbor";
-    if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
-    else window.open(url, "_blank");
-  });
-
-  // --- Boot ---
+  // Boot
   initSplash();
-  initTabs();
+  hydrateAllStaticEmojis();
   drawGiveawayBanner();
   initTonConnect();
   loadMe();
