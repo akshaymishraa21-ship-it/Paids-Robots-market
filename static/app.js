@@ -139,18 +139,21 @@
     $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
     renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
 
-    if (data.maintenance_mode && !data.user.is_owner) {
+    const maintOn = Boolean(data.maintenance_mode);
+    const maintBtn = $("maintTurnOnBtn");
+    if (maintOn) {
       $("maintOverlay").classList.add("visible");
+      if (maintBtn) maintBtn.style.display = data.user.is_owner ? "inline-flex" : "none";
     } else {
       $("maintOverlay").classList.remove("visible");
+      if (maintBtn) maintBtn.style.display = "none";
     }
 
     if (data.user.is_owner) {
-      applyOwnerSplashEmojis();
       $("ownerBar").classList.add("visible");
-      $("toggleMaintBtn").textContent = data.maintenance_mode ? "Turn On Bot" : "Turn Off Bot";
+      $("toggleMaintBtn").textContent = maintOn ? "Turn On Bot" : "Turn Off Bot";
       $("toggleDemoBtn").textContent = `Demo Mode: ${data.demo_mode ? "ON" : "OFF"}`;
-      $("toggleMaintBtn").dataset.active = data.maintenance_mode ? "1" : "0";
+      $("toggleMaintBtn").dataset.active = maintOn ? "1" : "0";
       $("toggleDemoBtn").dataset.active = data.demo_mode ? "1" : "0";
     }
   }
@@ -161,15 +164,20 @@
     else box.textContent = (name || "P").charAt(0).toUpperCase();
   }
 
-  $("toggleMaintBtn").addEventListener("click", async () => {
-    const next = $("toggleMaintBtn").dataset.active !== "1";
+  async function setMaintenanceMode(next) {
     const { data } = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({ maintenance_mode: next }) });
     if (data.ok) {
-      $("toggleMaintBtn").dataset.active = data.maintenance_mode ? "1" : "0";
-      $("toggleMaintBtn").textContent = data.maintenance_mode ? "Turn On Bot" : "Turn Off Bot";
-      showToast(data.maintenance_mode ? "Bot turned OFF (Under Construction)" : "Bot turned ON");
+      const maintOn = Boolean(data.maintenance_mode);
+      $("toggleMaintBtn").dataset.active = maintOn ? "1" : "0";
+      $("toggleMaintBtn").textContent = maintOn ? "Turn On Bot" : "Turn Off Bot";
+      $("maintOverlay").classList.toggle("visible", maintOn);
+      const maintBtn = $("maintTurnOnBtn");
+      if (maintBtn) maintBtn.style.display = maintOn ? "inline-flex" : "none";
+      showToast(maintOn ? "Bot turned OFF (Under Construction)" : "Bot turned ON");
     }
-  });
+  }
+  $("toggleMaintBtn").addEventListener("click", () => setMaintenanceMode($("toggleMaintBtn").dataset.active !== "1"));
+  $("maintTurnOnBtn")?.addEventListener("click", () => setMaintenanceMode(false));
 
   $("toggleDemoBtn").addEventListener("click", async () => {
     const next = $("toggleDemoBtn").dataset.active !== "1";
