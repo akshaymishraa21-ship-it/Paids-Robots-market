@@ -472,6 +472,7 @@
         target_chats: state.gwGroups,
         hosted_by: $("gwHostedByInput").value.trim(),
         prize_text,
+        description: $("gwDescInput")?.value.trim() || "",
         duration_minutes: parseInt($("gwDurationInput").value || "60", 10),
         max_winners: parseInt($("gwWinnersInput").value || "1", 10),
         photo_data: state.gwPhotoData,
