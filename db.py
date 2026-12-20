@@ -1,6 +1,5 @@
 import sqlite3
 import threading
-import time
 import json
 from datetime import datetime
 from config import DB_PATH
@@ -20,8 +19,8 @@ def get_db():
 def init_db():
     with _db_lock:
         conn, cursor = get_db()
-        # All original tables preserved intact
         cursor.executescript("""
+            -- All original tables preserved intact
             CREATE TABLE IF NOT EXISTS spenders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER,
@@ -74,12 +73,14 @@ def init_db():
                 total_lost REAL DEFAULT 0.0
             );
 
-            -- New Mini App tables (additive, non-destructive)
+            -- Mini App & v2 tables (additive)
             CREATE TABLE IF NOT EXISTS user_wallets (
                 user_id INTEGER PRIMARY KEY,
                 username TEXT,
                 wallet_address TEXT,
                 gram_balance REAL DEFAULT 0.0,
+                rain_stars REAL DEFAULT 0.0,
+                demo_rain_stars REAL DEFAULT 0.0,
                 updated_at DATETIME
             );
             CREATE TABLE IF NOT EXISTS processed_txs (
@@ -105,15 +106,27 @@ def init_db():
                 status TEXT DEFAULT 'pending',
                 created_at DATETIME NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS activity_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                action TEXT NOT NULL,
+                details TEXT,
+                amount_label TEXT,
+                created_at DATETIME NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS storage_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
                 username TEXT,
                 gift_url TEXT NOT NULL,
                 title TEXT NOT NULL,
+                model_name TEXT DEFAULT 'Classic',
+                color_name TEXT DEFAULT 'Blue',
                 collection_name TEXT DEFAULT 'Telegram Gift',
                 preview_image TEXT,
                 listing_price_gram REAL DEFAULT 0.0,
+                for_sale INTEGER DEFAULT 0,
                 verified INTEGER DEFAULT 0,
                 status TEXT DEFAULT 'stored',
                 created_at DATETIME NOT NULL
@@ -122,7 +135,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
                 description TEXT NOT NULL,
-                photo_url TEXT,
+                photo_data TEXT,
                 cost_gram REAL NOT NULL,
                 target_channel TEXT DEFAULT '@Joiwi',
                 status TEXT DEFAULT 'queued',
@@ -132,6 +145,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 creator_id INTEGER NOT NULL,
                 creator_username TEXT,
+                hosted_by TEXT,
                 target_chats TEXT NOT NULL,
                 prize_text TEXT NOT NULL,
                 duration_minutes INTEGER NOT NULL,
@@ -147,35 +161,122 @@ def init_db():
                 giveaway_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
                 username TEXT,
+                tickets INTEGER DEFAULT 1,
                 joined_at DATETIME NOT NULL,
                 UNIQUE(giveaway_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            );
+            CREATE TABLE IF NOT EXISTS active_chat_users (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                last_seen DATETIME NOT NULL,
+                PRIMARY KEY (chat_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS airdrops (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                creator_id INTEGER NOT NULL,
+                chat_id INTEGER NOT NULL,
+                max_claims INTEGER NOT NULL,
+                stars_each REAL NOT NULL,
+                is_demo INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'active',
+                created_at DATETIME NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS airdrop_claims (
+                airdrop_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                claimed_at DATETIME NOT NULL,
+                UNIQUE(airdrop_id, user_id)
             );
         """)
         for alter in (
             "ALTER TABLE giveaways ADD COLUMN sponsor_channel TEXT",
             "ALTER TABLE giveaways ADD COLUMN created_at DATETIME",
+            "ALTER TABLE user_wallets ADD COLUMN rain_stars REAL DEFAULT 0.0",
+            "ALTER TABLE user_wallets ADD COLUMN demo_rain_stars REAL DEFAULT 0.0",
+            "ALTER TABLE storage_items ADD COLUMN model_name TEXT DEFAULT 'Classic'",
+            "ALTER TABLE storage_items ADD COLUMN color_name TEXT DEFAULT 'Blue'",
+            "ALTER TABLE storage_items ADD COLUMN for_sale INTEGER DEFAULT 0",
+            "ALTER TABLE miniapp_giveaways ADD COLUMN hosted_by TEXT",
+            "ALTER TABLE miniapp_giveaway_entries ADD COLUMN tickets INTEGER DEFAULT 1",
         ):
             try:
                 cursor.execute(alter)
             except sqlite3.OperationalError:
                 pass
+        # Ensure default settings
+        for k, v in (
+            ("maintenance_mode", "0"),
+            ("demo_mode", "0"),
+            ("rain_video_id", ""),
+            ("airdrop_video_id", ""),
+        ):
+            cursor.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)", (k, v))
         conn.commit()
         conn.close()
 
 
+def get_setting(key: str, default: str = "") -> str:
+    conn, cursor = get_db()
+    cursor.execute("SELECT value FROM app_settings WHERE key=?", (key,))
+    row = cursor.fetchone()
+    conn.close()
+    return row["value"] if row and row["value"] is not None else default
+
+
+def set_setting(key: str, value: str):
+    with _db_lock:
+        conn, cursor = get_db()
+        cursor.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, str(value)),
+        )
+        conn.commit()
+        conn.close()
+
+
+def clear_all_demo_stars():
+    """Called when @disturbor turns Demo Mode OFF: wipes all demo stars from every user."""
+    with _db_lock:
+        conn, cursor = get_db()
+        cursor.execute("UPDATE user_wallets SET demo_rain_stars=0.0, updated_at=?", (datetime.utcnow().isoformat(),))
+        conn.commit()
+        conn.close()
+
+
+def log_history(user_id: int, username: str, action: str, details: str = "", amount_label: str = ""):
+    with _db_lock:
+        conn, cursor = get_db()
+        cursor.execute(
+            "INSERT INTO activity_history (user_id, username, action, details, amount_label, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, username or "", action, details, amount_label, datetime.utcnow().isoformat()),
+        )
+        conn.commit()
+        conn.close()
+
+
+def mask_username(username: str) -> str:
+    u = (username or "user").lstrip("@")
+    if len(u) <= 3:
+        return f"@{u[0]}****"
+    return f"@{u[:4]}****"
+
+
 def atomic_adjust_gram_balance(user_id: int, username: str, delta: float):
-    """
-    Atomically adjusts a user's Gram balance.
-    Returns (success: bool, new_balance: float).
-    If delta < 0 and balance would drop below 0, rolls back and returns (False, current_balance).
-    """
     with _db_lock:
         conn, cursor = get_db()
         try:
             cursor.execute("BEGIN IMMEDIATE")
             cursor.execute(
-                "INSERT INTO user_wallets (user_id, username, gram_balance, updated_at) "
-                "VALUES (?, ?, 0.0, ?) "
+                "INSERT INTO user_wallets (user_id, username, gram_balance, rain_stars, demo_rain_stars, updated_at) "
+                "VALUES (?, ?, 0.0, 0.0, 0.0, ?) "
                 "ON CONFLICT(user_id) DO UPDATE SET username=COALESCE(excluded.username, user_wallets.username)",
                 (user_id, username or "", datetime.utcnow().isoformat()),
             )
@@ -197,3 +298,20 @@ def atomic_adjust_gram_balance(user_id: int, username: str, delta: float):
             raise
         finally:
             conn.close()
+
+
+def add_rain_stars(user_id: int, username: str, stars: float, is_demo: bool = False):
+    col = "demo_rain_stars" if is_demo else "rain_stars"
+    with _db_lock:
+        conn, cursor = get_db()
+        cursor.execute(
+            f"INSERT INTO user_wallets (user_id, username, gram_balance, rain_stars, demo_rain_stars, updated_at) "
+            f"VALUES (?, ?, 0.0, ?, ?, ?) "
+            f"ON CONFLICT(user_id) DO UPDATE SET "
+            f"{col} = ROUND(user_wallets.{col} + ?, 4), "
+            f"username=COALESCE(NULLIF(excluded.username, ''), user_wallets.username), "
+            f"updated_at=excluded.updated_at",
+            (user_id, username or "", 0.0 if is_demo else stars, stars if is_demo else 0.0, datetime.utcnow().isoformat(), stars),
+        )
+        conn.commit()
+        conn.close()
