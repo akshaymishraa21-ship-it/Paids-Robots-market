@@ -21,6 +21,8 @@
     snowRaf: null,
     nyPhotoData: "",
     gwPhotoData: "",
+    storagePhotoData: "",
+    nftSection: "buy",
     hosterPfpImg: null,
   };
 
@@ -233,6 +235,68 @@
     } else showToast(data.error || "Not confirmed yet");
   });
 
+
+  // --- Tap Gram balance pill -> Deposit / Withdraw menu; Tap diamond -> 3D rotatable diamond ---
+  $("gramMenuBtn")?.addEventListener("click", (e) => {
+    if (e.target.closest("#gramDiamondBtn")) return;
+    openModal("walletActionsModal");
+  });
+  $("chooseDepositBtn")?.addEventListener("click", () => {
+    closeModal("walletActionsModal");
+    openModal("depositModal");
+    if (window.PaidsWallet) window.PaidsWallet.init();
+  });
+  $("chooseWithdrawBtn")?.addEventListener("click", () => {
+    closeModal("walletActionsModal");
+    openModal("withdrawModal");
+  });
+  $("submitWithdrawBtn")?.addEventListener("click", async () => {
+    const amount = parseFloat($("withdrawAmountInput")?.value || "0");
+    const wallet_address = ($("withdrawWalletInput")?.value || "").trim();
+    if (!amount || amount <= 0) return showToast("Enter a valid Gram amount");
+    if (!wallet_address) return showToast("Enter your TON wallet address");
+    const { data } = await api("/api/withdraw", { method: "POST", body: JSON.stringify({ amount, wallet_address }) });
+    if (data.ok) {
+      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("withdrawAmountInput").value = "";
+      closeModal("withdrawModal");
+      showToast(data.message || "Withdraw request sent!", 3600);
+      if (tg && tg.showAlert) { try { tg.showAlert(data.message); } catch (_) {} }
+    } else {
+      showToast(data.error || "Withdraw failed");
+    }
+  });
+
+  // 3D rotatable Gram diamond (drag with finger/mouse)
+  let dmRotX = 0, dmRotY = 0, dmDrag = false, dmLastX = 0, dmLastY = 0;
+  function applyDiamondRot() {
+    const card = $("diamondCard3d");
+    if (card) card.style.transform = `rotateX(${dmRotX}deg) rotateY(${dmRotY}deg)`;
+  }
+  $("gramDiamondBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const balTxt = $("gramBalanceVal")?.textContent || "0.0 gram";
+    if ($("diamondBalText")) $("diamondBalText").textContent = balTxt.replace("gram", "Grams");
+    dmRotX = 6; dmRotY = -12;
+    applyDiamondRot();
+    openModal("diamond3dModal");
+  });
+  const dmStage = $("diamondStage");
+  if (dmStage) {
+    dmStage.addEventListener("pointerdown", (e) => { dmDrag = true; dmLastX = e.clientX; dmLastY = e.clientY; dmStage.setPointerCapture?.(e.pointerId); });
+    dmStage.addEventListener("pointermove", (e) => {
+      if (!dmDrag) return;
+      dmRotY += (e.clientX - dmLastX) * 0.7;
+      dmRotX -= (e.clientY - dmLastY) * 0.7;
+      dmRotX = Math.max(-55, Math.min(55, dmRotX));
+      dmLastX = e.clientX; dmLastY = e.clientY;
+      applyDiamondRot();
+    });
+    const endDm = () => { dmDrag = false; };
+    dmStage.addEventListener("pointerup", endDm);
+    dmStage.addEventListener("pointercancel", endDm);
+  }
+
   $("shareEarnBtn").addEventListener("click", () => {
     const url = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent("Join Paidsgame Market!")}`;
     if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
@@ -343,10 +407,23 @@
   // --- NFT Gifts Market (2-column curved cards) ---
   $("openNftMarketBtn").addEventListener("click", () => { openModal("nftMarketModal"); loadNftMarket(); });
   $("nftAddGiftsShortcut").addEventListener("click", () => { closeModal("nftMarketModal"); switchTab("storage"); });
-  ["nftFilterName", "nftFilterModel", "nftFilterColor"].forEach((id) => $(id).addEventListener("input", loadNftMarket));
+  document.querySelectorAll("[data-nft-section]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.nftSection = btn.dataset.nftSection;
+      document.querySelectorAll("[data-nft-section]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadNftMarket();
+    });
+  });
+  ["nftFilterName", "nftFilterModel", "nftFilterColor", "nftFilterSymbol"].forEach((id) => $(id)?.addEventListener("input", loadNftMarket));
 
   async function loadNftMarket() {
-    const q = new URLSearchParams({ nft: $("nftFilterName").value, model: $("nftFilterModel").value, color: $("nftFilterColor").value });
+    const q = new URLSearchParams({
+      section: state.nftSection || "buy",
+      nft: $("nftFilterName")?.value || "",
+      model: $("nftFilterModel")?.value || "",
+      color: $("nftFilterColor")?.value || "",
+      symbol: $("nftFilterSymbol")?.value || "",
+    });
     const { data } = await api(`/api/nft-market?${q.toString()}`);
     const grid = $("nftMarketGrid");
     if (!data.ok || !data.items.length) {
@@ -519,7 +596,7 @@
       <div class="card glass">
         <div class="row-between" style="margin-bottom:6px;"><div class="cat-title">${g.prize_text}</div><span class="${g.status==="active"?"badge-verified":"badge-pending"}">${g.status}</span></div>
         <div class="small-note" style="margin-bottom:10px;">Entries: ${g.entries} • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
-        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn primary" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">Participate</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : ""}
+        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn primary" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">Participate</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : (isOwner ? `<button class="glass-btn full" onclick="window.__rerollGw(${g.id})">Reroll Winner</button>` : "")}
       </div>`).join("");
   }
 
@@ -594,18 +671,42 @@
     const { data } = await api(`/api/giveaways/${id}/pick-winner`, { method: "POST", body: "{}" });
     if (data.ok) { showToast(`Winners: ${data.winners.join(", ")}`); loadGiveaways(); }
   };
+  window.__rerollGw = async (id) => {
+    if (!confirm("Reroll random weighted winner(s) for this giveaway?")) return;
+    const { data } = await api(`/api/giveaways/${id}/reroll`, { method: "POST", body: "{}" });
+    if (data.ok) { showToast(`Rerolled! New winner(s): ${data.winners.join(", ")}`); loadGiveaways(); }
+    else showToast(data.error || "Reroll failed");
+  };
 
   // --- History (Privacy masked for public, full for @disturbor) ---
   async function loadHistory() {
     const { data } = await api("/api/history");
     const host = $("historyList");
     if (!data.ok || !data.items.length) { host.innerHTML = `<div class="card glass small-note">No activity yet.</div>`; return; }
+    const isOwner = state.me && state.me.is_owner;
     host.innerHTML = data.items.map((h) => `
-      <div class="card glass" style="padding:11px 13px;margin-bottom:8px;">
+      <div class="card glass" style="padding:11px 13px;margin-bottom:8px;${isOwner && h.user_id ? "cursor:pointer;" : ""}" ${isOwner && h.user_id ? `onclick="window.__openUserHistory(${h.user_id}, '${h.display_user.replace(/'/g, "")}')"` : ""}>
         <div class="row-between"><strong>${h.display_user}</strong><span class="cat-price">${h.amount_label}</span></div>
         <div class="small-note">${h.action}: ${h.details} • ${h.created_at}</div>
       </div>`).join("");
   }
+
+  window.__openUserHistory = async (uid, label) => {
+    $("userHistoryTitle").textContent = `History: ${label}`;
+    $("userHistoryList").innerHTML = `<div class="small-note">Loading full history...</div>`;
+    openModal("userHistoryModal");
+    const { data } = await api(`/api/history/user/${uid}`);
+    if (!data.ok || !data.items.length) {
+      $("userHistoryList").innerHTML = `<div class="small-note">No records found for this user.</div>`;
+      return;
+    }
+    $("userHistoryList").innerHTML = data.items.map((x) => `
+      <div class="card glass" style="padding:10px 12px;margin:0;">
+        <div class="row-between"><strong>${x.action}</strong><span class="cat-price">${x.amount_label}</span></div>
+        <div class="small-note">${x.details}</div>
+        <div class="small-note" style="opacity:0.7;">${x.created_at} UTC</div>
+      </div>`).join("");
+  };
 
   // --- New Year (10 gram + gallery photo) ---
   $("nyPhotoFile").addEventListener("change", (e) => {
@@ -647,11 +748,42 @@
           ${item.preview_image ? `<img src="${item.preview_image}" alt="" />` : `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/></svg>`}
         </div>
         <div class="cat-title" style="font-size:12.5px;">${item.title}</div>
-        <div class="small-note">${item.model_name} • ${item.color_name}</div>
-        <div class="cat-price">${Number(item.listing_price_gram||0).toFixed(2)} gram</div>
-        ${item.verified ? `<span class="badge-verified">Verified</span>` : `<span class="badge-pending">Pending</span>`}
+        <div class="small-note">${item.model_name} • ${item.background_name || item.color_name} • ${item.symbol_name || "Star"}</div>
+        <div class="cat-price">${item.for_sale ? `${Number(item.listing_price_gram||0).toFixed(2)} gram (${item.market_section || "buy"})` : "Stored privately"}</div>
+        <div style="display:flex;gap:5px;margin-top:4px;">
+          <button class="glass-btn primary" style="flex:1;padding:6px;font-size:10.5px;" type="button" onclick="window.__listStorageNft(${item.id}, '${item.title.replace(/'/g, "")}', ${Number(item.listing_price_gram||1)})">List</button>
+          <button class="glass-btn" style="flex:1;padding:6px;font-size:10.5px;" type="button" onclick="window.__giveawayStorageNft('${item.title.replace(/'/g, "")}')">Giveaway</button>
+        </div>
       </div>`).join("")}</div>`;
   }
+
+
+  $("storagePhotoInput")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (!f) { state.storagePhotoData = ""; return; }
+    const r = new FileReader();
+    r.onload = () => { state.storagePhotoData = r.result; };
+    r.readAsDataURL(f);
+  });
+
+  window.__listStorageNft = async (id, title, defaultPrice) => {
+    if (!confirm(`Are you sure you want to post "${title}" in the Market?`)) return;
+    const secInput = (prompt("Choose Market section: buy, rent, or fragment", "buy") || "buy").trim().toLowerCase();
+    const section = ["buy", "rent", "fragment"].includes(secInput) ? secInput : "buy";
+    const priceStr = prompt("Enter listing price in Gram:", String(defaultPrice > 0 ? defaultPrice : 1));
+    const price_gram = parseFloat(priceStr || "0");
+    if (!price_gram || price_gram <= 0) return showToast("Listing cancelled (invalid price)");
+    const { data } = await api(`/api/storage/${id}/list`, { method: "POST", body: JSON.stringify({ section, price_gram }) });
+    if (data.ok) { showToast(`Listed live in ${section.toUpperCase()} Gift!`); loadStorage(); }
+    else showToast(data.error || "Listing failed");
+  };
+
+  window.__giveawayStorageNft = (title) => {
+    switchTab("giveaway");
+    if ($("gwPrizeInput")) $("gwPrizeInput").value = title;
+    drawGiveawayBanner();
+    showToast("NFT loaded as giveaway prize! Add groups and launch.");
+  };
 
   $("addStorageBtn").addEventListener("click", async () => {
     const gift_url = $("storageUrlInput").value.trim();
@@ -662,7 +794,10 @@
         gift_url,
         model_name: $("storageModelInput").value.trim() || "Classic",
         color_name: $("storageColorInput").value.trim() || "Blue",
+        background_name: $("storageColorInput").value.trim() || "Blue",
+        symbol_name: $("storageSymbolInput")?.value.trim() || "Star",
         listing_price_gram: parseFloat($("storagePriceInput").value || "0"),
+        photo_data: state.storagePhotoData || "",
       }),
     });
     if (data.ok) {
