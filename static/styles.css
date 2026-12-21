@@ -5,8 +5,8 @@
   --bg-bottom-b: #0c3b8c;
 
   /* Ultra-transparent iOS Liquid Glass */
-  --glass-bg: rgba(255, 255, 255, 0.045);
-  --glass-bg-strong: rgba(8, 20, 44, 0.52);
+  --glass-bg: rgba(12, 24, 52, 0.28);
+  --glass-bg-strong: rgba(6, 16, 38, 0.68);
   --glass-border: rgba(255, 255, 255, 0.16);
   --glass-specular: rgba(255, 255, 255, 0.34);
 
@@ -41,8 +41,8 @@ html, body {
 .glass {
   position: relative;
   background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(175%);
-  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  backdrop-filter: blur(30px) saturate(195%);
+  -webkit-backdrop-filter: blur(30px) saturate(195%);
   border: 1px solid var(--glass-border);
   box-shadow: inset 0 1px 0 0 var(--glass-specular), 0 8px 26px rgba(0, 0, 0, 0.28);
 }
