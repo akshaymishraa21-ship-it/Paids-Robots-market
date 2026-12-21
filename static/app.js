@@ -134,7 +134,10 @@
     state.depositAddress = data.deposit_address || "Disturborme.ton";
     state.depositWalletAddress = data.deposit_wallet_address || state.depositAddress;
     state.connectedWallet = data.wallet_address || "";
-    updateWalletUI();
+    if (window.PaidsWallet) {
+      window.PaidsWallet.setTargetAddresses(state.depositAddress, state.depositWalletAddress);
+      window.PaidsWallet.setConnectedAddress(state.connectedWallet);
+    }
     $("gramBalanceVal").textContent = `${Number(data.gram_balance || 0).toFixed(1)} gram`;
     $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
     renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
@@ -211,132 +214,17 @@
     if (state.orderCategory) updateOrderSummary();
   }
 
-  // --- TON Connect (Hardened for Telegram Mini App WebView) ---
-  function shortAddr(a) {
-    if (!a || a.length < 12) return a || "";
-    return `${a.slice(0, 6)}...${a.slice(-4)}`;
-  }
-
-  function updateWalletUI() {
-    const btn = $("connectWalletBtn");
-    const st = $("walletStatusText");
-    const connected = Boolean((state.tonConnectUI && state.tonConnectUI.connected) || state.connectedWallet);
-    if (btn) {
-      btn.textContent = connected ? `Disconnect (${shortAddr(state.connectedWallet)})` : "Connect TON Wallet";
-    }
-    if (st) {
-      st.className = "status-msg " + (connected ? "status-ok" : "");
-      st.textContent = connected ? `Connected: ${shortAddr(state.connectedWallet)}` : "";
-    }
-  }
-
-  function initTonConnect() {
-    if (state.tonConnectUI) return true;
-    if (!window.TON_CONNECT_UI || !window.TON_CONNECT_UI.TonConnectUI) {
-      const st = $("walletStatusText");
-      if (st) { st.className = "status-msg status-warn"; st.textContent = "Loading wallet SDK... try again in a second."; }
-      return false;
-    }
-    try {
-      state.tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
-        manifestUrl: `${window.location.origin}/tonconnect-manifest.json`,
-        buttonRootId: "tonConnectBtnHost",
-        uiPreferences: { theme: "DARK" },
-      });
-      state.tonConnectUI.onStatusChange(async (wallet) => {
-        if (wallet && wallet.account && wallet.account.address) {
-          state.connectedWallet = wallet.account.address;
-          updateWalletUI();
-          await api("/api/wallet/save", {
-            method: "POST",
-            body: JSON.stringify({ wallet_address: wallet.account.address }),
-          });
-          showToast("Wallet connected!");
-        } else {
-          state.connectedWallet = "";
-          updateWalletUI();
-        }
-      });
-      return true;
-    } catch (err) {
-      console.error("TON Connect init error:", err);
-      const st = $("walletStatusText");
-      if (st) { st.className = "status-msg status-err"; st.textContent = "Wallet error: " + (err?.message || "check manifest"); }
-      return false;
-    }
-  }
-
-  async function openWalletModalSafely() {
-    if (!initTonConnect()) {
-      showToast("Wallet SDK still loading — please tap again");
-      return;
-    }
-    closeModal("depositModal");
-    await new Promise((r) => setTimeout(r, 90));
-    try {
-      await state.tonConnectUI.openModal();
-    } catch (err) {
-      openModal("depositModal");
-      const msg = err?.message || "Could not open wallet modal";
-      const st = $("walletStatusText");
-      if (st) { st.className = "status-msg status-err"; st.textContent = msg; }
-      showToast(msg);
-    }
-  }
-
+  // --- TON Connect delegated to dedicated /static/wallet.js ---
   $("openDepositBtn").addEventListener("click", () => {
     openModal("depositModal");
-    initTonConnect();
-    updateWalletUI();
-  });
-
-  $("connectWalletBtn")?.addEventListener("click", async () => {
-    if (state.tonConnectUI && state.tonConnectUI.connected) {
-      try {
-        await state.tonConnectUI.disconnect();
-        state.connectedWallet = "";
-        updateWalletUI();
-        showToast("Wallet disconnected");
-      } catch (err) {
-        showToast("Disconnect failed");
-      }
-      return;
-    }
-    await openWalletModalSafely();
-  });
-
-  $("sendTonBtn").addEventListener("click", async () => {
-    const amt = parseFloat($("depositAmountInput").value);
-    if (!amt || amt <= 0) return showToast("Enter a valid gram amount");
-    const targetAddr = state.depositWalletAddress || state.depositAddress;
-    const nano = Math.round(amt * 1e9).toString();
-    const hasTc = initTonConnect();
-    if (!hasTc) {
-      const deep = `ton://transfer/${encodeURIComponent(targetAddr)}?amount=${nano}&text=Paidsgame`;
-      if (tg && tg.openLink) tg.openLink(deep);
-      else window.open(deep, "_blank");
-      return;
-    }
-    if (!state.tonConnectUI.connected) {
-      await openWalletModalSafely();
-      return;
-    }
-    try {
-      await state.tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [{ address: targetAddr, amount: nano }],
-      });
-      showToast("Signed! Paste confirmed tx hash to verify.");
-    } catch (err) {
-      showToast("Transaction cancelled: " + (err?.message || "try again"));
-    }
+    if (window.PaidsWallet) window.PaidsWallet.init();
   });
 
   $("verifyTopupBtn").addEventListener("click", async () => {
     const tx_hash = $("depositTxHashInput").value.trim();
     const amount = parseFloat($("depositAmountInput").value);
     if (!tx_hash) return showToast("Paste confirmed tx hash");
-    const { data } = await api("/api/topup/verify", { method: "POST", body: JSON.stringify({ tx_hash, amount, sender_wallet: state.connectedWallet }) });
+    const { data } = await api("/api/topup/verify", { method: "POST", body: JSON.stringify({ tx_hash, amount, sender_wallet: (window.PaidsWallet ? window.PaidsWallet.getConnectedAddress() : state.connectedWallet) }) });
     if (data.ok) {
       $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
       $("depositTxHashInput").value = "";
@@ -732,12 +620,41 @@
     tick();
   }
 
+  async function handleStartParam() {
+    const params = new URLSearchParams(window.location.search);
+    const startParam = (
+      (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
+      params.get("startapp") ||
+      params.get("tgWebAppStartParam") ||
+      ""
+    ).trim();
+    if (!startParam.startsWith("gw_")) return;
+    const gwId = parseInt(startParam.slice(3), 10);
+    if (!gwId) return;
+    $("splashOverlay")?.classList.add("hidden");
+    switchTab("giveaway");
+    const { data } = await api("/api/giveaways");
+    if (data.ok && Array.isArray(data.giveaways)) {
+      const target = data.giveaways.find((g) => Number(g.id) === gwId);
+      if (target) {
+        if (target.status === "active") {
+          window.__openJoinGw(target.id, encodeURIComponent(JSON.stringify(target.target_chats || [])));
+        } else {
+          showToast(`Giveaway #${gwId} has already ended.`);
+        }
+      } else {
+        showToast(`Giveaway #${gwId} not found.`);
+      }
+    }
+  }
+
   // Boot
   initSplash();
   hydrateAllStaticEmojis();
   drawGiveawayBanner();
-  initTonConnect();
+  if (window.PaidsWallet) window.PaidsWallet.init();
   loadMe();
   loadPrices();
+  handleStartParam();
   setInterval(loadPrices, 5000);
 })();
