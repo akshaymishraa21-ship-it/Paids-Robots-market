@@ -996,6 +996,23 @@ def api_participate_giveaway(gw_id: int):
     conn.commit()
     conn.close()
     _sync_gw_telegram_posts(gw_id)
+    if BOT_TOKEN:
+        try:
+            dm_text = (
+                f"🎉 <b>You entered Giveaway #{gw_id}!</b>\n"
+                f"Current tickets: <b>{tickets}</b>\n\n"
+                f"Add <b>@Paidsgame</b> next to your Telegram name to get an extra ticket and boost your winning chance!"
+                if tickets == 1
+                else f"🎉 <b>You entered Giveaway #{gw_id}!</b>\n"
+                     f"Current tickets: <b>{tickets}</b> (@Paidsgame bonus active!)"
+            )
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={"chat_id": uid, "text": dm_text, "parse_mode": "HTML"},
+                timeout=5,
+            )
+        except Exception:
+            pass
     return jsonify({
         "ok": True,
         "checks": checks,
