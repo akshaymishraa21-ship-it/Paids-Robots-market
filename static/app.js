@@ -114,7 +114,7 @@
     $("snowCanvas").classList.toggle("visible", tabName === "newyear");
     if (tabName === "giveaway") { loadGiveaways(); refreshHosterPfp(); }
     if (tabName === "storage") loadStorage();
-    if (tabName === "all") loadHistory();
+    if (tabName === "all") { loadHistory(); loadAllNftHub(); }
     if (tabName === "newyear") startSnow();
   }
   document.querySelectorAll(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -415,6 +415,43 @@
     });
   });
   ["nftFilterName", "nftFilterModel", "nftFilterColor", "nftFilterSymbol"].forEach((id) => $(id)?.addEventListener("input", loadNftMarket));
+
+
+  state.allNftSection = "buy";
+  $("openFullNftFromAllBtn")?.addEventListener("click", () => {
+    state.nftSection = state.allNftSection || "buy";
+    document.querySelectorAll("[data-nft-section]").forEach((b) => b.classList.toggle("active", b.dataset.nftSection === state.nftSection));
+    openModal("nftMarketModal");
+    loadNftMarket();
+  });
+  document.querySelectorAll("[data-all-nft-section]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.allNftSection = btn.dataset.allNftSection;
+      document.querySelectorAll("[data-all-nft-section]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadAllNftHub();
+    });
+  });
+
+  async function loadAllNftHub() {
+    const grid = $("allNftHubGrid");
+    if (!grid) return;
+    const sec = state.allNftSection || "buy";
+    const { data } = await api(`/api/nft-market?section=${encodeURIComponent(sec)}`);
+    const items = (data.ok && Array.isArray(data.items) ? data.items : []).slice(0, 4);
+    if (!items.length) {
+      grid.innerHTML = `<div class="small-note" style="grid-column:span 2;text-align:center;padding:14px;">No ${sec} gifts listed yet.</div>`;
+      return;
+    }
+    grid.innerHTML = items.map((item) => `
+      <div class="nft-card glass">
+        <div class="nft-img-wrap">
+          ${item.preview_image ? `<img src="${item.preview_image}" alt="${item.title}" />` : `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/></svg>`}
+        </div>
+        <div class="cat-title" style="font-size:12px;">${item.title}</div>
+        <div class="small-note">${item.model_name} • ${item.background_name || item.color_name}</div>
+        <div class="cat-price">${Number(item.listing_price_gram || 0).toFixed(2)} gram</div>
+      </div>`).join("");
+  }
 
   async function loadNftMarket() {
     const q = new URLSearchParams({
@@ -767,7 +804,7 @@
   });
 
   window.__listStorageNft = async (id, title, defaultPrice) => {
-    if (!confirm(`Are you sure you want to post "${title}" in the Market?`)) return;
+    if (!confirm(`Are you sure you want to post in market?`)) return;
     const secInput = (prompt("Choose Market section: buy, rent, or fragment", "buy") || "buy").trim().toLowerCase();
     const section = ["buy", "rent", "fragment"].includes(secInput) ? secInput : "buy";
     const priceStr = prompt("Enter listing price in Gram:", String(defaultPrice > 0 ? defaultPrice : 1));
