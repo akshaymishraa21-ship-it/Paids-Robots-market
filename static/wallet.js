@@ -40,8 +40,67 @@
     st.textContent = msg;
   }
 
+  function crc16Ccitt(bytes) {
+    let crc = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i] << 8;
+      for (let j = 0; j < 8; j++) {
+        crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+      }
+    }
+    return crc;
+  }
+
+  function rawToFriendly(raw, bounceable = false) {
+    const m = /^(-?\d+):([0-9a-fA-F]{64})$/.exec((raw || "").trim());
+    if (!m) return raw;
+    const wc = parseInt(m[1], 10);
+    const hex = m[2];
+    const buf = new Uint8Array(36);
+    buf[0] = bounceable ? 0x11 : 0x51;
+    buf[1] = wc & 0xff;
+    for (let i = 0; i < 32; i++) {
+      buf[2 + i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    const crc = crc16Ccitt(buf.subarray(0, 34));
+    buf[34] = (crc >> 8) & 0xff;
+    buf[35] = crc & 0xff;
+    let bin = "";
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function isFriendlyTon(addr) {
+    return /^[A-Za-z0-9_-]{48}$/.test((addr || "").trim());
+  }
+
+  async function resolveSendAddress() {
+    let addr = (state.rawTargetAddress || state.targetAddress || "Disturborme.ton").trim();
+    if (addr.toLowerCase().endsWith(".ton")) {
+      try {
+        const r = await fetch(`https://tonapi.io/v2/dns/${encodeURIComponent(addr)}/resolve`);
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.wallet && d.wallet.address) {
+            addr = d.wallet.address;
+            state.rawTargetAddress = addr;
+          }
+        }
+      } catch (_) {}
+    }
+    if (/^(-?\d+):([0-9a-fA-F]{64})$/.test(addr)) {
+      return rawToFriendly(addr, false);
+    }
+    if (isFriendlyTon(addr)) {
+      return addr.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+    return addr;
+  }
+
   function activeTarget() {
-    return (state.rawTargetAddress || state.targetAddress || "Disturborme.ton").trim();
+    const addr = (state.rawTargetAddress || state.targetAddress || "Disturborme.ton").trim();
+    if (/^(-?\d+):([0-9a-fA-F]{64})$/.test(addr)) return rawToFriendly(addr, false);
+    return addr;
   }
 
   function getAmountNano() {
@@ -256,8 +315,8 @@
       toast("Enter a valid gram amount");
       return;
     }
-    const target = activeTarget();
     if (!state.ui && !createUiInstanceSync()) {
+      const target = await resolveSendAddress();
       const tkUrl = `https://app.tonkeeper.com/transfer/${encodeURIComponent(target)}?amount=${nano}&text=Paidsgame`;
       openExternalLink(tkUrl);
       return;
@@ -268,6 +327,11 @@
     }
     try {
       setStatus(`Requesting ${amt} gram in wallet...`, "status-warn");
+      const target = await resolveSendAddress();
+      if (!isFriendlyTon(target)) {
+        setStatus(`Invalid destination address (${target}). Check DEPOSIT_ADDRESS.`, "status-err");
+        return;
+      }
       await state.ui.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
         messages: [{ address: target, amount: nano }],
