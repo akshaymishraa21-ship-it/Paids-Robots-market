@@ -344,3 +344,182 @@ def verify_and_credit_onchain_deposit(
             return {"ok": False, "error": f"Database error: {str(e)}"}
         finally:
             conn.close()
+
+def sync_fragment_gifts_cache() -> dict:
+    """Fetches available gift listings from Fragment (or configured FRAGMENT_API_URL) and caches them."""
+    import os, re
+    from datetime import datetime
+    from db import get_db
+
+    markup_pct = float(os.getenv("FRAGMENT_MARKUP_PCT", "0") or 0)
+    prices = get_live_prices()
+    ton_to_gram = 1.0
+    try:
+        ton_usd = float(prices.get("ton_usd") or prices.get("gram_usd") or 1.0)
+        gram_usd = float(prices.get("gram_usd") or ton_usd or 1.0)
+        if gram_usd > 0:
+            ton_to_gram = ton_usd / gram_usd
+    except Exception:
+        ton_to_gram = 1.0
+
+    api_url = os.getenv("FRAGMENT_API_URL", "").strip()
+    api_key = os.getenv("FRAGMENT_API_KEY", "").strip()
+    items = []
+
+    try:
+        if api_url:
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+            r = requests.get(api_url, headers=headers, timeout=10)
+            if r.ok:
+                payload = r.json()
+                raw_list = payload.get("items") or payload.get("gifts") or (payload if isinstance(payload, list) else [])
+                for row in raw_list:
+                    ton_p = float(row.get("price_ton") or row.get("price") or 0)
+                    gram_p = round(ton_p * ton_to_gram * (1.0 + markup_pct / 100.0), 4)
+                    ext_id = str(row.get("id") or row.get("slug") or row.get("name") or "")
+                    if not ext_id or ton_p <= 0:
+                        continue
+                    items.append({
+                        "external_id": ext_id[:120],
+                        "name": str(row.get("name") or ext_id)[:100],
+                        "collection": str(row.get("collection") or "Fragment Gift")[:60],
+                        "model": str(row.get("model") or "")[:50],
+                        "background": str(row.get("background") or "")[:50],
+                        "symbol": str(row.get("symbol") or "")[:50],
+                        "image_url": str(row.get("image_url") or row.get("image") or "")[:400],
+                        "price_ton": ton_p,
+                        "price_gram": gram_p,
+                        "source_url": str(row.get("url") or f"https://fragment.com/gift/{ext_id}")[:300],
+                    })
+        else:
+            r = requests.get(
+                "https://fragment.com/gifts",
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=10,
+            )
+            if r.ok and "tm-grid-item" in r.text:
+                blocks = re.findall(r'<a[^>]+href="(/gift/[^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
+                for href, inner in blocks[:80]:
+                    name_m = re.search(r'class="tm-grid-item-value[^"]*"[^>]*>([^<]+)<', inner)
+                    price_m = re.search(r'icon-ton[^>]*>([0-9.,]+)<', inner)
+                    img_m = re.search(r'<img[^>]+src="([^"]+)"', inner)
+                    if not price_m:
+                        continue
+                    try:
+                        ton_p = float(price_m.group(1).replace(",", ""))
+                    except ValueError:
+                        continue
+                    slug = href.strip("/").split("/")[-1]
+                    name = (name_m.group(1).strip() if name_m else slug).replace("&amp;", "&")
+                    img_url = img_m.group(1) if img_m else ""
+                    gram_p = round(ton_p * ton_to_gram * (1.0 + markup_pct / 100.0), 4)
+                    items.append({
+                        "external_id": slug[:120],
+                        "name": name[:100],
+                        "collection": "Fragment Gift",
+                        "model": "",
+                        "background": "",
+                        "symbol": "",
+                        "image_url": img_url[:400],
+                        "price_ton": ton_p,
+                        "price_gram": gram_p,
+                        "source_url": f"https://fragment.com{href}"[:300],
+                    })
+    except Exception:
+        return {"ok": False, "synced": 0, "error": "Fragment unreachable"}
+
+    if not items:
+        return {"ok": True, "synced": 0, "note": "No new listings parsed (set FRAGMENT_API_URL for guaranteed feed)"}
+
+    now_iso = datetime.utcnow().isoformat()
+    conn, cursor = get_db()
+    for it in items:
+        cursor.execute(
+            "INSERT INTO fragment_gifts (external_id, name, collection, model, background, symbol, image_url, price_ton, price_gram, source_url, available, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
+            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url, "
+            "price_ton=excluded.price_ton, price_gram=excluded.price_gram, source_url=excluded.source_url, "
+            "available=1, updated_at=excluded.updated_at",
+            (
+                it["external_id"], it["name"], it["collection"], it["model"], it["background"],
+                it["symbol"], it["image_url"], it["price_ton"], it["price_gram"], it["source_url"], now_iso,
+            ),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "synced": len(items)}
+
+
+def sync_marketapp_rent_cache() -> dict:
+    """Fetches rental NFT listings from MarketApp (via MARKETAPP_API_URL or public JSON) and caches them."""
+    import os
+    from datetime import datetime
+    from db import get_db
+
+    markup_pct = float(os.getenv("MARKETAPP_MARKUP_PCT", "0") or 0)
+    prices = get_live_prices()
+    ton_to_gram = 1.0
+    try:
+        ton_usd = float(prices.get("ton_usd") or prices.get("gram_usd") or 1.0)
+        gram_usd = float(prices.get("gram_usd") or ton_usd or 1.0)
+        if gram_usd > 0:
+            ton_to_gram = ton_usd / gram_usd
+    except Exception:
+        ton_to_gram = 1.0
+
+    api_url = os.getenv("MARKETAPP_API_URL", "").strip()
+    api_key = os.getenv("MARKETAPP_API_KEY", "").strip()
+    if not api_url:
+        return {"ok": True, "synced": 0, "note": "Set MARKETAPP_API_URL (+ optional MARKETAPP_API_KEY) to sync live rentals"}
+
+    items = []
+    try:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        r = requests.get(api_url, headers=headers, timeout=10)
+        if r.ok:
+            payload = r.json()
+            raw_list = payload.get("items") or payload.get("rentals") or (payload if isinstance(payload, list) else [])
+            for row in raw_list:
+                ppd_ton = float(row.get("price_per_day_ton") or row.get("price_per_day") or row.get("price") or 0)
+                if ppd_ton <= 0:
+                    continue
+                ppd_gram = round(ppd_ton * ton_to_gram * (1.0 + markup_pct / 100.0), 4)
+                ext_id = str(row.get("id") or row.get("address") or row.get("name") or "")
+                if not ext_id:
+                    continue
+                items.append({
+                    "external_id": ext_id[:120],
+                    "name": str(row.get("name") or ext_id)[:100],
+                    "collection": str(row.get("collection") or "MarketApp Rent")[:60],
+                    "image_url": str(row.get("image_url") or row.get("image") or "")[:400],
+                    "price_per_day_ton": ppd_ton,
+                    "price_per_day_gram": ppd_gram,
+                    "min_days": max(1, int(row.get("min_days") or 1)),
+                    "max_days": max(1, int(row.get("max_days") or 30)),
+                    "source_url": str(row.get("url") or "https://marketapp.org/rent/")[:300],
+                })
+    except Exception:
+        return {"ok": False, "synced": 0, "error": "MarketApp API unreachable"}
+
+    if not items:
+        return {"ok": True, "synced": 0}
+
+    now_iso = datetime.utcnow().isoformat()
+    conn, cursor = get_db()
+    for it in items:
+        cursor.execute(
+            "INSERT INTO rent_nfts (external_id, name, collection, image_url, price_per_day_ton, price_per_day_gram, min_days, max_days, source_url, available, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
+            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url, "
+            "price_per_day_ton=excluded.price_per_day_ton, price_per_day_gram=excluded.price_per_day_gram, "
+            "min_days=excluded.min_days, max_days=excluded.max_days, source_url=excluded.source_url, "
+            "available=1, updated_at=excluded.updated_at",
+            (
+                it["external_id"], it["name"], it["collection"], it["image_url"],
+                it["price_per_day_ton"], it["price_per_day_gram"], it["min_days"],
+                it["max_days"], it["source_url"], now_iso,
+            ),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "synced": len(items)}
