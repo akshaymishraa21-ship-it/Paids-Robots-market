@@ -28,7 +28,7 @@ from config import (
     OWNER_ID,
     STARS_PER_POST,
 )
-from db import add_rain_stars, get_db, get_setting, init_db, set_setting
+from db import add_rain_stars, clear_all_demo_stars, get_db, get_setting, init_db, log_history, set_setting
 from keep_alive import keep_alive
 from services import check_rate_limit, fetch_nft_metadata
 
@@ -144,6 +144,22 @@ def apply_premium_emojis(text):
     return text
 
 
+CHAT_BAL_EMOJI = '<tg-emoji emoji-id="5996699030199997602">💵</tg-emoji>'
+PAIDHAT_CHANNEL = "@Paidhat"
+
+
+def fmt_chat_bal(amount: float) -> str:
+    return f"{amount:.2f} {CHAT_BAL_EMOJI}"
+
+
+async def log_to_paidhat(text_html: str):
+    try:
+        ts = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+        await bot.send_message(PAIDHAT_CHANNEL, f"{text_html}\n<i>{ts}</i>", parse_mode="HTML", disable_web_page_preview=True)
+    except Exception:
+        pass
+
+
 def format_stars(amount):
     if amount >= 1000:
         return f"{amount // 1000}k" if amount % 1000 == 0 else f"{amount / 1000:.1f}k"
@@ -243,6 +259,89 @@ async def save_airdrop_video(message: Message, state: FSMContext):
     await message.reply("Airdrop video saved!")
 
 
+# --- /DEMO MODE TOGGLE (OWNER ONLY) ---
+@dp.message(Command("demo"))
+async def cmd_demo(message: Message):
+    if not is_admin(message.from_user):
+        return
+    parts = (message.text or "").split()
+    cur = get_setting("demo_mode", "0") == "1"
+    if len(parts) > 1 and parts[1].lower() in ("on", "1", "true"):
+        new_val = True
+    elif len(parts) > 1 and parts[1].lower() in ("off", "0", "false"):
+        new_val = False
+    else:
+        new_val = not cur
+    set_setting("demo_mode", "1" if new_val else "0")
+    if cur and not new_val:
+        clear_all_demo_stars()
+        return await message.reply("🧪 <b>Demo Mode OFF</b> — all demo stars have been automatically removed!", parse_mode="HTML")
+    await message.reply(f"🧪 <b>Demo Mode {'ON' if new_val else 'OFF'}</b>", parse_mode="HTML")
+
+
+# --- WITHDRAW CONFIRM / REJECT CALLBACKS (OWNER ONLY) ---
+@dp.callback_query(F.data.startswith("wd_"))
+async def handle_withdraw_cb(cb: CallbackQuery):
+    if not is_admin(cb.from_user):
+        return await cb.answer("Owner only!", show_alert=True)
+    parts = cb.data.split("_")
+    action = parts[1]  # confirm / reject
+    req_id = int(parts[2])
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM withdraw_requests WHERE id=?", (req_id,))
+    req = cursor.fetchone()
+    if not req:
+        conn.close()
+        return await cb.answer("Request not found", show_alert=True)
+    if req["status"] != "pending":
+        conn.close()
+        return await cb.answer(f"Already {req['status']}", show_alert=True)
+    if action == "confirm":
+        cursor.execute(
+            "UPDATE withdraw_requests SET status='confirmed', confirmed_at=? WHERE id=?",
+            (datetime.utcnow().isoformat(), req_id),
+        )
+        conn.commit()
+        conn.close()
+        log_history(int(req["user_id"]), req["username"] or "", "withdraw confirmed", f"-> {req['wallet_address'][:20]}...", f"{float(req['amount_gram']):.4f} gram")
+        await log_to_paidhat(
+            f"✅ <b>Withdraw Confirmed (#{req_id})</b>\n"
+            f"User: @{(req['username'] or str(req['user_id'])).lstrip('@')}\n"
+            f"Amount: <b>{float(req['amount_gram']):.4f} gram</b>\n"
+            f"Wallet: <code>{req['wallet_address']}</code>"
+        )
+        try:
+            await bot.send_message(
+                int(req["user_id"]),
+                f"✅ <b>Your withdraw of {float(req['amount_gram']):.4f} gram is confirmed and sent!</b>\nWallet: <code>{req['wallet_address']}</code>",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        await cb.message.edit_text((cb.message.text or "") + "\n\n✅ CONFIRMED & SENT", reply_markup=None)
+        await cb.answer("Confirmed!")
+    else:
+        # Refund back to user's gram_balance
+        cursor.execute("UPDATE withdraw_requests SET status='rejected', confirmed_at=? WHERE id=?", (datetime.utcnow().isoformat(), req_id))
+        cursor.execute(
+            "UPDATE user_wallets SET gram_balance=ROUND(gram_balance + ?, 6), updated_at=? WHERE user_id=?",
+            (float(req["amount_gram"]), datetime.utcnow().isoformat(), int(req["user_id"])),
+        )
+        conn.commit()
+        conn.close()
+        log_history(int(req["user_id"]), req["username"] or "", "withdraw rejected", "Refunded to balance", f"+{float(req['amount_gram']):.4f} gram")
+        try:
+            await bot.send_message(
+                int(req["user_id"]),
+                f"❌ Your withdraw request (#{req_id}) for <b>{float(req['amount_gram']):.4f} gram</b> was rejected and refunded to your balance.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        await cb.message.edit_text((cb.message.text or "") + "\n\n❌ REJECTED & REFUNDED", reply_markup=None)
+        await cb.answer("Rejected & refunded.")
+
+
 # --- NEW: /RAIN & /AIRDROP (WORKS WITHOUT ADMIN RIGHTS) ---
 @dp.message(Command("rain"))
 async def cmd_rain(message: Message):
@@ -261,27 +360,45 @@ async def cmd_rain(message: Message):
     if stars_each <= 0:
         return await message.reply("Stars amount must be greater than zero.")
 
-    demo_on = get_setting("demo_mode", "0") == "1" and is_admin(message.from_user)
+    demo_on = get_setting("demo_mode", "0") == "1"
     conn, cursor = get_db()
     cursor.execute(
         "SELECT user_id, username FROM active_chat_users WHERE chat_id=? AND user_id!=? ORDER BY last_seen DESC LIMIT 100",
         (message.chat.id, message.from_user.id),
     )
     candidates = cursor.fetchall()
-    conn.close()
     if not candidates:
+        conn.close()
         return await message.reply("No active members tracked in this chat yet! Ask people to chat first.")
 
-    winners = random.sample(candidates, min(len(candidates), count))
+    actual_count = min(len(candidates), count)
+    total_needed = round(actual_count * stars_each, 2)
+    if not demo_on:
+        cursor.execute("SELECT rain_stars FROM user_wallets WHERE user_id=?", (message.from_user.id,))
+        w_row = cursor.fetchone()
+        have_stars = float(w_row["rain_stars"] or 0) if w_row else 0.0
+        if have_stars < total_needed:
+            conn.close()
+            return await message.reply(
+                f"❌ You need <b>{total_needed:g} Stars</b> real balance to rain (have {have_stars:g}). Deposit/top up first!",
+                parse_mode="HTML",
+            )
+        cursor.execute(
+            "UPDATE user_wallets SET rain_stars=ROUND(rain_stars - ?, 4), updated_at=? WHERE user_id=?",
+            (total_needed, datetime.utcnow().isoformat(), message.from_user.id),
+        )
+        conn.commit()
+    conn.close()
+
+    winners = random.sample(candidates, actual_count)
     for w in winners:
         add_rain_stars(int(w["user_id"]), w["username"] or "", stars_each, is_demo=demo_on)
 
-    tag = " [DEMO]" if demo_on else ""
-    mentions = ", ".join(f"@{html.escape(w['username'] or str(w['user_id']))}" for w in winners)
+    sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
     caption = (
-        f"<b>RAIN{tag}!</b>\n"
-        f"{len(winners)} active member(s) got <b>{stars_each:g} Stars</b> each!\n\n"
-        f"Winners: {mentions}"
+        f'<tg-emoji emoji-id="6140901831313728584">🌧</tg-emoji> stars rain\n'
+        f'<b>@{sender_label}</b> rained <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐️</tg-emoji> each on {actual_count} active members.\n'
+        f'stars are on their own way <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
     )
     vid_id = get_setting("rain_video_id", "")
     if vid_id:
@@ -314,8 +431,23 @@ async def cmd_airdrop(message: Message):
     if stars_each <= 0:
         return await message.reply("Stars amount must be greater than zero.")
 
-    is_demo = 1 if (get_setting("demo_mode", "0") == "1" and is_admin(message.from_user)) else 0
+    is_demo = 1 if get_setting("demo_mode", "0") == "1" else 0
+    total_needed = round(count * stars_each, 2)
     conn, cursor = get_db()
+    if not is_demo:
+        cursor.execute("SELECT rain_stars FROM user_wallets WHERE user_id=?", (message.from_user.id,))
+        w_row = cursor.fetchone()
+        have_stars = float(w_row["rain_stars"] or 0) if w_row else 0.0
+        if have_stars < total_needed:
+            conn.close()
+            return await message.reply(
+                f"❌ You need <b>{total_needed:g} Stars</b> real balance for this airdrop (have {have_stars:g}).",
+                parse_mode="HTML",
+            )
+        cursor.execute(
+            "UPDATE user_wallets SET rain_stars=ROUND(rain_stars - ?, 4), updated_at=? WHERE user_id=?",
+            (total_needed, datetime.utcnow().isoformat(), message.from_user.id),
+        )
     cursor.execute(
         "INSERT INTO airdrops (creator_id, chat_id, max_claims, stars_each, is_demo, status, created_at) "
         "VALUES (?, ?, ?, ?, ?, 'active', ?)",
@@ -702,7 +834,7 @@ async def cmd_balance(message: Message):
     rain_bal = (float(w_row["rain_stars"] or 0) + float(w_row["demo_rain_stars"] or 0)) if w_row else 0.0
     await message.reply(
         f"1️⃣ <b>Mini App Balance:</b> {gram_bal:.4f} gram (Rain Stars: {rain_bal:g})\n"
-        f"2️⃣ <b>Chat Game Balance:</b> ${game_bal:.2f}",
+        f"2️⃣ <b>Chat Game Balance:</b> {fmt_chat_bal(game_bal)}",
         parse_mode="HTML",
     )
 
@@ -867,7 +999,7 @@ async def cmd_game(message: Message):
     except ValueError:
         return await message.reply("⚠️ Invalid wager.")
     if wager <= 0 or wager > bal:
-        return await message.reply(f"❌ Insufficient balance (${bal:.2f}).")
+        return await message.reply(f"❌ Insufficient balance ({fmt_chat_bal(bal)}).", parse_mode="HTML")
     if message.reply_to_message and message.reply_to_message.from_user and not message.reply_to_message.from_user.is_bot:
         opp = message.reply_to_message.from_user
         if opp.id == uid:
@@ -875,7 +1007,7 @@ async def cmd_game(message: Message):
         bid = f"battle_{uid}_{opp.id}_{int(datetime.now().timestamp())}"
         active_game_battles[bid] = {"c_id": uid, "c_uname": uname, "o_id": opp.id, "o_uname": opp.username or opp.first_name, "wager": wager, "emoji": emoji}
         markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔵 Yes", callback_data=f"game_accept_{bid}"), InlineKeyboardButton(text="🔴 No", callback_data=f"game_decline_{bid}")]])
-        await message.reply(f"🤝 @{opp.username or opp.first_name}, @{uname} challenged you to {emoji} 1v1 for <b>${wager:.2f}</b>!", reply_markup=markup, parse_mode="HTML")
+        await message.reply(f"🤝 @{opp.username or opp.first_name}, @{uname} challenged you to {emoji} 1v1 for <b>{fmt_chat_bal(wager)}</b>!", reply_markup=markup, parse_mode="HTML")
     else:
         sent = await message.answer_dice(emoji=emoji)
         live_game_matches.setdefault(message.chat.id, {})[uid] = {"type": "solo", "wager": wager, "bot_roll": sent.dice.value, "user_uname": uname, "emoji": emoji}
@@ -916,15 +1048,15 @@ async def handle_dice(message: Message):
         conn, cursor = get_db()
         if roll > br:
             cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, uid))
-            res = f"🎉 You won +${w:.2f}!"
+            res = f"🎉 You won +{fmt_chat_bal(w)}!"
         elif roll < br:
             cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, uid))
-            res = f"😢 You lost -${w:.2f}."
+            res = f"😢 You lost -{fmt_chat_bal(w)}."
         else:
             res = "🤝 Tie!"
         conn.commit()
         conn.close()
-        await message.reply(f"{m['emoji']} You: `{roll}` | Bot: `{br}`\n{res}")
+        await message.reply(f"{m['emoji']} You: <code>{roll}</code> | Bot: <code>{br}</code>\n{res}", parse_mode="HTML")
     else:
         if m["turn"] != uid:
             return
@@ -941,16 +1073,16 @@ async def handle_dice(message: Message):
             if cr > or_:
                 cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, m["c_id"]))
                 cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, m["o_id"]))
-                res = f"🏆 @{m['c_uname']} won +${w:.2f}!"
+                res = f"🏆 @{m['c_uname']} won +{fmt_chat_bal(w)}!"
             elif or_ > cr:
                 cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, m["c_id"]))
                 cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, m["o_id"]))
-                res = f"🏆 @{m['o_uname']} won +${w:.2f}!"
+                res = f"🏆 @{m['o_uname']} won +{fmt_chat_bal(w)}!"
             else:
                 res = "🤝 Tie!"
             conn.commit()
             conn.close()
-            await message.reply(f"{m['emoji']} @{m['c_uname']}: `{cr}` | @{m['o_uname']}: `{or_}`\n{res}")
+            await message.reply(f"{m['emoji']} @{m['c_uname']}: <code>{cr}</code> | @{m['o_uname']}: <code>{or_}</code>\n{res}", parse_mode="HTML")
 
 
 @dp.message(Command("guys"))
