@@ -540,6 +540,186 @@ def api_create_order():
     return jsonify({"ok": True, "order_id": order_id, "category": category, "item_title": item_title, "total_gram": total_gram, "gram_balance": round(new_bal, 4)})
 
 
+
+# --- FRAGMENT GIFTS & MARKETAPP RENT (IN-APP PURCHASE / RENTAL FLOW) ---
+@app.route("/api/fragment/gifts", methods=["GET"])
+def api_fragment_gifts():
+    q = (request.args.get("q") or "").strip().lower()
+    model_q = (request.args.get("model") or "").strip().lower()
+    bg_q = (request.args.get("background") or "").strip().lower()
+    sym_q = (request.args.get("symbol") or "").strip().lower()
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM fragment_gifts WHERE available=1 ORDER BY updated_at DESC LIMIT 120")
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    out = []
+    for r in rows:
+        if q and q not in (r.get("name") or "").lower() and q != (r.get("external_id") or "").lower():
+            continue
+        if model_q and model_q not in (r.get("model") or "").lower():
+            continue
+        if bg_q and bg_q not in (r.get("background") or "").lower():
+            continue
+        if sym_q and sym_q not in (r.get("symbol") or "").lower():
+            continue
+        out.append(r)
+    return jsonify({"ok": True, "items": out})
+
+
+@app.route("/api/fragment/buy", methods=["POST"])
+def api_fragment_buy():
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    data = request.get_json(silent=True) or {}
+    ext_id = (data.get("external_id") or "").strip()
+    recipient = (data.get("recipient") or uname).strip()[:120]
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM fragment_gifts WHERE external_id=? AND available=1", (ext_id,))
+    item = cursor.fetchone()
+    conn.close()
+    if not item:
+        return jsonify({"ok": False, "error": "Fragment gift no longer available"}), 404
+    price_gram = round(float(item["price_gram"] or 0), 4)
+    if price_gram <= 0:
+        return jsonify({"ok": False, "error": "Invalid price"}), 400
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -price_gram)
+    if not ok:
+        return jsonify({"ok": False, "error": f"Insufficient balance. Need {price_gram:.4f} gram, have {new_bal:.4f} gram."}), 400
+
+    conn, cursor = get_db()
+    cursor.execute(
+        "INSERT INTO market_orders (user_id, username, category, item_title, quantity, unit_price_gram, total_gram, recipient, delivery_details, status, created_at) "
+        "VALUES (?, ?, 'fragment_gift', ?, 1, ?, ?, ?, ?, 'processing', ?)",
+        (uid, uname, item["name"], price_gram, price_gram, recipient, f"external_id={ext_id}", datetime.utcnow().isoformat()),
+    )
+    order_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    log_history(uid, uname, "bought Fragment gift", item["name"], f"{price_gram:.4f} gram")
+    _log_to_paidhat(
+        f"🧩 <b>Fragment Gift Order (#{order_id})</b>\n"
+        f"User: @{uname.lstrip('@')}\nGift: <b>{item['name']}</b>\n"
+        f"Amount: <b>{price_gram:.4f} gram</b> ({float(item['price_ton']):.2f} TON)"
+    )
+    if BOT_TOKEN:
+        try:
+            markup = json.dumps({
+                "inline_keyboard": [[
+                    {"text": "✅ Mark Completed", "callback_data": f"ord_done_{order_id}"},
+                    {"text": "❌ Failed (Refund)", "callback_data": f"ord_refund_{order_id}"},
+                ]]
+            })
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": OWNER_ID,
+                    "text": (
+                        f"🧩 <b>Fragment Gift Order #{order_id}</b>\n"
+                        f"User: @{uname.lstrip('@')} (<code>{uid}</code>)\n"
+                        f"Gift: <b>{item['name']}</b>\n"
+                        f"Recipient: {recipient}\n"
+                        f"Paid: <b>{price_gram:.4f} gram</b> ({float(item['price_ton']):.2f} TON)\n"
+                        f"Link: {item['source_url']}"
+                    ),
+                    "parse_mode": "HTML",
+                    "reply_markup": markup,
+                },
+                timeout=6,
+            )
+        except Exception:
+            pass
+    return jsonify({"ok": True, "order_id": order_id, "status": "processing", "gram_balance": round(new_bal, 4)})
+
+
+@app.route("/api/rent/listings", methods=["GET"])
+def api_rent_listings():
+    q = (request.args.get("q") or "").strip().lower()
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM rent_nfts WHERE available=1 ORDER BY updated_at DESC LIMIT 120")
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    if q:
+        rows = [r for r in rows if q in (r.get("name") or "").lower() or q in (r.get("collection") or "").lower()]
+    return jsonify({"ok": True, "items": rows})
+
+
+@app.route("/api/rent/order", methods=["POST"])
+def api_rent_order():
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    data = request.get_json(silent=True) or {}
+    ext_id = (data.get("external_id") or "").strip()
+    try:
+        days = max(1, min(90, int(data.get("days", 1))))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Invalid duration"}), 400
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM rent_nfts WHERE external_id=? AND available=1", (ext_id,))
+    item = cursor.fetchone()
+    conn.close()
+    if not item:
+        return jsonify({"ok": False, "error": "Rental NFT no longer available"}), 404
+    if days < int(item["min_days"] or 1) or days > int(item["max_days"] or 90):
+        return jsonify({"ok": False, "error": f"Choose {item['min_days']} to {item['max_days']} days"}), 400
+    ppd_gram = float(item["price_per_day_gram"] or 0)
+    total_gram = round(ppd_gram * days, 4)
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -total_gram)
+    if not ok:
+        return jsonify({"ok": False, "error": f"Insufficient balance. Need {total_gram:.4f} gram, have {new_bal:.4f} gram."}), 400
+
+    conn, cursor = get_db()
+    cursor.execute(
+        "INSERT INTO market_orders (user_id, username, category, item_title, quantity, unit_price_gram, total_gram, recipient, delivery_details, status, created_at) "
+        "VALUES (?, ?, 'rent_nft', ?, ?, ?, ?, ?, ?, 'processing', ?)",
+        (uid, uname, f"{item['name']} ({days}d rent)", days, ppd_gram, total_gram, uname, f"external_id={ext_id}", datetime.utcnow().isoformat()),
+    )
+    order_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    log_history(uid, uname, f"rented NFT ({days}d)", item["name"], f"{total_gram:.4f} gram")
+    _log_to_paidhat(
+        f"⏳ <b>NFT Rent Order (#{order_id})</b>\n"
+        f"User: @{uname.lstrip('@')}\nNFT: <b>{item['name']}</b>\n"
+        f"Duration: <b>{days} day(s)</b>\nTotal: <b>{total_gram:.4f} gram</b>"
+    )
+    if BOT_TOKEN:
+        try:
+            markup = json.dumps({
+                "inline_keyboard": [[
+                    {"text": "✅ Mark Completed", "callback_data": f"ord_done_{order_id}"},
+                    {"text": "❌ Failed (Refund)", "callback_data": f"ord_refund_{order_id}"},
+                ]]
+            })
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": OWNER_ID,
+                    "text": (
+                        f"⏳ <b>NFT Rent Order #{order_id}</b>\n"
+                        f"User: @{uname.lstrip('@')} (<code>{uid}</code>)\n"
+                        f"NFT: <b>{item['name']}</b>\n"
+                        f"Duration: <b>{days} day(s)</b>\n"
+                        f"Paid: <b>{total_gram:.4f} gram</b>\n"
+                        f"Link: {item['source_url']}"
+                    ),
+                    "parse_mode": "HTML",
+                    "reply_markup": markup,
+                },
+                timeout=6,
+            )
+        except Exception:
+            pass
+    return jsonify({"ok": True, "order_id": order_id, "status": "processing", "gram_balance": round(new_bal, 4)})
+
+
 # --- NFT MARKETPLACE & STORAGE ---
 @app.route("/api/nft-market", methods=["GET"])
 def api_nft_market():
