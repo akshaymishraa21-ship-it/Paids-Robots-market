@@ -188,6 +188,33 @@ def init_db():
                 status TEXT DEFAULT 'active',
                 created_at DATETIME NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS fragment_gifts (
+                external_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                collection TEXT DEFAULT 'Fragment Gift',
+                model TEXT DEFAULT '',
+                background TEXT DEFAULT '',
+                symbol TEXT DEFAULT '',
+                image_url TEXT DEFAULT '',
+                price_ton REAL NOT NULL DEFAULT 0.0,
+                price_gram REAL NOT NULL DEFAULT 0.0,
+                source_url TEXT DEFAULT '',
+                available INTEGER DEFAULT 1,
+                updated_at DATETIME NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS rent_nfts (
+                external_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                collection TEXT DEFAULT 'MarketApp Rent',
+                image_url TEXT DEFAULT '',
+                price_per_day_ton REAL NOT NULL DEFAULT 0.0,
+                price_per_day_gram REAL NOT NULL DEFAULT 0.0,
+                min_days INTEGER DEFAULT 1,
+                max_days INTEGER DEFAULT 30,
+                source_url TEXT DEFAULT '',
+                available INTEGER DEFAULT 1,
+                updated_at DATETIME NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS withdraw_requests (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
