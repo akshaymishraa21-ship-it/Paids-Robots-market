@@ -188,6 +188,16 @@ def init_db():
                 status TEXT DEFAULT 'active',
                 created_at DATETIME NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS withdraw_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                amount_gram REAL NOT NULL,
+                wallet_address TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
+                created_at DATETIME NOT NULL,
+                confirmed_at DATETIME
+            );
             CREATE TABLE IF NOT EXISTS airdrop_claims (
                 airdrop_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
@@ -208,6 +218,9 @@ def init_db():
             "ALTER TABLE miniapp_giveaway_entries ADD COLUMN tickets INTEGER DEFAULT 1",
             "ALTER TABLE miniapp_giveaways ADD COLUMN description TEXT DEFAULT ''",
             "ALTER TABLE miniapp_giveaways ADD COLUMN message_data TEXT DEFAULT '{}'",
+            "ALTER TABLE storage_items ADD COLUMN symbol_name TEXT DEFAULT 'Star'",
+            "ALTER TABLE storage_items ADD COLUMN background_name TEXT DEFAULT 'Blue'",
+            "ALTER TABLE storage_items ADD COLUMN market_section TEXT DEFAULT 'buy'",
         ):
             try:
                 cursor.execute(alter)
