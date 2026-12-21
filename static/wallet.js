@@ -10,7 +10,7 @@
     connectedAddress: "",
     targetAddress: "Disturborme.ton",
     rawTargetAddress: "",
-    onBalanceHint: null,
+    manifestOk: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -25,7 +25,7 @@
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.remove("show"), 2800);
+    toast._t = setTimeout(() => el.classList.remove("show"), 3000);
   }
 
   function shortAddr(addr) {
@@ -50,18 +50,33 @@
     return { amt, nano: Math.round(amt * 1e9).toString() };
   }
 
+  function openExternalLink(url) {
+    const tg = tgWebApp();
+    if (tg && url.startsWith("https://t.me/") && tg.openTelegramLink) {
+      tg.openTelegramLink(url);
+      return;
+    }
+    if (tg && (url.startsWith("https://") || url.startsWith("http://")) && tg.openLink) {
+      tg.openLink(url);
+      return;
+    }
+    window.location.href = url;
+  }
+
   function updateFallbackLinks() {
     const box = $("walletFallbackLinks");
     if (!box) return;
     const { amt, nano } = getAmountNano();
     const target = activeTarget();
-    const label = amt > 0 ? `${amt}` : "amount";
-    const tonUrl = `ton://transfer/${encodeURIComponent(target)}?amount=${nano}&text=Paidsgame`;
+    const label = amt > 0 ? `${amt}` : "0.1";
     const tkUrl = `https://app.tonkeeper.com/transfer/${encodeURIComponent(target)}?amount=${nano}&text=Paidsgame`;
+    const tonUrl = `ton://transfer/${encodeURIComponent(target)}?amount=${nano}&text=Paidsgame`;
     box.innerHTML = `
-      <a class="glass-btn" style="flex:1;padding:8px 10px;font-size:11.5px;" href="${tkUrl}" target="_blank" rel="noopener">Tonkeeper (${label})</a>
-      <a class="glass-btn" style="flex:1;padding:8px 10px;font-size:11.5px;" href="${tonUrl}" target="_blank" rel="noopener">TON App (${label})</a>
+      <button type="button" class="glass-btn" style="flex:1;padding:9px 10px;font-size:11.5px;" id="openTonkeeperDirectBtn">Tonkeeper (${label})</button>
+      <button type="button" class="glass-btn" style="flex:1;padding:9px 10px;font-size:11.5px;" id="openTonAppDirectBtn">TON App (${label})</button>
     `;
+    $("openTonkeeperDirectBtn")?.addEventListener("click", () => openExternalLink(tkUrl));
+    $("openTonAppDirectBtn")?.addEventListener("click", () => openExternalLink(tonUrl));
   }
 
   function updateUI() {
@@ -109,17 +124,21 @@
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) {
-        setStatus(`Manifest error (${r.status}). Use direct wallet buttons below.`, "status-err");
+        setStatus(`Manifest HTTP ${r.status} — use Tonkeeper button below.`, "status-err");
+        state.manifestOk = false;
         return false;
       }
       const data = await r.json();
       if (!data.url || !data.iconUrl || !data.name) {
-        setStatus("Manifest missing url/iconUrl. Use direct wallet buttons below.", "status-err");
+        setStatus("Manifest missing url/iconUrl — use Tonkeeper below.", "status-err");
+        state.manifestOk = false;
         return false;
       }
+      state.manifestOk = true;
       return true;
     } catch (_) {
-      setStatus("Could not reach tonconnect-manifest.json", "status-err");
+      setStatus("Manifest unreachable — use Tonkeeper button below.", "status-err");
+      state.manifestOk = false;
       return false;
     }
   }
@@ -137,19 +156,9 @@
     } catch (_) {}
   }
 
-  async function init() {
+  function createUiInstanceSync() {
     if (state.ui) return true;
-    const loaded = await ensureSdkLoaded();
-    if (!loaded) {
-      setStatus("Wallet SDK blocked/offline. Use direct Tonkeeper / TON App buttons below.", "status-warn");
-      updateFallbackLinks();
-      return false;
-    }
-    const manifestOk = await checkManifest();
-    if (!manifestOk) {
-      updateFallbackLinks();
-      return false;
-    }
+    if (!window.TON_CONNECT_UI || !window.TON_CONNECT_UI.TonConnectUI) return false;
     try {
       state.ui = new window.TON_CONNECT_UI.TonConnectUI({
         manifestUrl: `${window.location.origin}/tonconnect-manifest.json`,
@@ -167,33 +176,62 @@
           updateUI();
         }
       });
-      // Restore previously connected session if available
+      if (typeof state.ui.onModalStateChange === "function") {
+        state.ui.onModalStateChange((st) => {
+          if (st && st.status === "opened") {
+            setStatus("Choose your wallet...", "status-ok");
+          } else if (st && st.status === "closed" && st.closeReason === "action-cancelled") {
+            setStatus("Wallet connection cancelled", "status-warn");
+          }
+        });
+      }
       if (state.ui.account && state.ui.account.address) {
         state.connectedAddress = state.ui.account.address;
       }
       updateUI();
       return true;
     } catch (err) {
-      console.error("PaidsWallet init error:", err);
-      setStatus(`Wallet init failed: ${err?.message || "check console"}`, "status-err");
+      setStatus(`Wallet init error: ${err?.message || "check manifest"}`, "status-err");
       return false;
     }
   }
 
-  async function openWalletModal() {
-    const ok = await init();
-    if (!ok || !state.ui) {
-      toast("Use Tonkeeper or TON App button below");
+  async function init() {
+    if (state.ui) return true;
+    const loaded = await ensureSdkLoaded();
+    if (!loaded) {
+      setStatus("TON Connect SDK blocked — tap Tonkeeper button below.", "status-warn");
+      updateFallbackLinks();
+      return false;
+    }
+    checkManifest();
+    return createUiInstanceSync();
+  }
+
+  function openWalletModalSync() {
+    // Keep everything synchronous inside the tap gesture for iOS Telegram WebView!
+    if (!state.ui && !createUiInstanceSync()) {
+      setStatus("Opening Tonkeeper directly...", "status-warn");
+      init().then((ok) => {
+        if (ok && state.ui) {
+          try { state.ui.openModal(); } catch (e) { setStatus(e?.message || "Open failed", "status-err"); }
+        }
+      });
       return;
     }
-    const depositModal = $("depositModal");
-    if (depositModal) depositModal.classList.remove("open");
-    await new Promise((r) => setTimeout(r, 120));
     try {
-      await state.ui.openModal();
+      setStatus("Opening wallet picker...", "status-warn");
+      // DO NOT close depositModal first — TON Connect renders above it cleanly
+      const p = state.ui.openModal();
+      if (p && typeof p.catch === "function") {
+        p.catch((err) => {
+          const msg = err?.message || "Wallet popup blocked — tap Tonkeeper below.";
+          setStatus(msg, "status-err");
+          toast(msg);
+        });
+      }
     } catch (err) {
-      if (depositModal) depositModal.classList.add("open");
-      const msg = err?.message || "Could not open wallet selector";
+      const msg = err?.message || "Could not open wallet modal";
       setStatus(msg, "status-err");
       toast(msg);
     }
@@ -207,7 +245,7 @@
       setStatus("Wallet disconnected");
       updateUI();
       toast("Wallet disconnected");
-    } catch (err) {
+    } catch (_) {
       toast("Disconnect failed");
     }
   }
@@ -219,20 +257,17 @@
       return;
     }
     const target = activeTarget();
-    const ok = await init();
-    if (!ok || !state.ui) {
+    if (!state.ui && !createUiInstanceSync()) {
       const tkUrl = `https://app.tonkeeper.com/transfer/${encodeURIComponent(target)}?amount=${nano}&text=Paidsgame`;
-      const tg = tgWebApp();
-      if (tg && tg.openLink) tg.openLink(tkUrl);
-      else window.open(tkUrl, "_blank");
+      openExternalLink(tkUrl);
       return;
     }
     if (!state.ui.connected) {
-      await openWalletModal();
+      openWalletModalSync();
       return;
     }
     try {
-      setStatus(`Sending ${amt} gram request to wallet...`, "status-warn");
+      setStatus(`Requesting ${amt} gram in wallet...`, "status-warn");
       await state.ui.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
         messages: [{ address: target, amount: nano }],
@@ -247,18 +282,19 @@
   }
 
   function bindDom() {
-    $("connectWalletBtn")?.addEventListener("click", async () => {
-      if (state.ui && state.ui.connected) await disconnect();
-      else await openWalletModal();
+    $("connectWalletBtn")?.addEventListener("click", () => {
+      if (state.ui && state.ui.connected) disconnect();
+      else openWalletModalSync();
     });
     $("sendTonBtn")?.addEventListener("click", sendTransaction);
     $("depositAmountInput")?.addEventListener("input", updateFallbackLinks);
     updateFallbackLinks();
+    init();
   }
 
   window.PaidsWallet = {
     init,
-    open: openWalletModal,
+    open: openWalletModalSync,
     disconnect,
     send: sendTransaction,
     setTargetAddresses(displayAddr, rawAddr) {
