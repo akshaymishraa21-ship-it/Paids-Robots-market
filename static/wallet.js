@@ -332,12 +332,38 @@
         setStatus(`Invalid destination address (${target}). Check DEPOSIT_ADDRESS.`, "status-err");
         return;
       }
-      await state.ui.sendTransaction({
+      const txResult = await state.ui.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
         messages: [{ address: target, amount: nano }],
       });
-      setStatus("Signed! Paste confirmed tx hash below to credit balance.", "status-ok");
-      toast("Signed! Paste confirmed tx hash to verify.");
+      setStatus("Payment sent! Auto-confirming your topup...", "status-warn");
+      toast("Payment sent! Crediting balance automatically...");
+      try {
+        const tg = tgWebApp();
+        const headers = { "Content-Type": "application/json" };
+        if (tg && tg.initData) headers["X-Telegram-Init-Data"] = tg.initData;
+        const resp = await fetch("/api/topup/auto-verify", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            amount: amt,
+            sender_wallet: state.connectedAddress || "",
+            boc: (txResult && txResult.boc) ? txResult.boc : "",
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (data && data.ok) {
+          const balEl = $("gramBalanceVal");
+          if (balEl) balEl.textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+          setStatus(`Topup credited: +${data.credited_gram} gram!`, "status-ok");
+          toast(`+${data.credited_gram} gram added to your balance!`);
+        } else {
+          setStatus(data.error || "Still confirming on-chain — will update shortly.", "status-warn");
+          toast("Still confirming on-chain. Wait a moment!");
+        }
+      } catch (_) {
+        setStatus("Sent! Auto-check timed out—paste tx hash below if needed.", "status-warn");
+      }
     } catch (err) {
       const msg = err?.message || "Transaction cancelled";
       setStatus(msg, "status-err");
