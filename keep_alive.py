@@ -46,6 +46,29 @@ CORS(app)
 init_db()
 
 
+PAIDHAT_CHANNEL = "@Paidhat"
+
+
+def _log_to_paidhat(message_html: str):
+    """Send live activity log to @Paidhat (non-fatal if bot isn't admin yet)."""
+    if not BOT_TOKEN:
+        return
+    try:
+        ts = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+        requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={
+                "chat_id": PAIDHAT_CHANNEL,
+                "text": f"{message_html}\n<i>{ts}</i>",
+                "parse_mode": "HTML",
+                "disable_web_page_preview": "true",
+            },
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
 def _is_owner(user: dict) -> bool:
     if not user:
         return False
@@ -117,7 +140,7 @@ def tonconnect_manifest():
     return jsonify(
         {
             "url": base_url,
-            "name": "Paidsgame Market",
+            "name": "@Paidsgame",
             "iconUrl": f"{base_url}{icon_file}",
             "termsOfUseUrl": "https://t.me/Paidsmarkets",
             "privacyPolicyUrl": "https://t.me/Itspaids",
@@ -251,7 +274,82 @@ def api_topup_verify():
     )
     if result.get("ok"):
         log_history(uid, user.get("username") or "", "deposited", "On-chain Gram topup", f"+{result['credited_gram']} gram")
+        _log_to_paidhat(f"💰 <b>Topup / Deposit</b>\nUser: @{(user.get('username') or str(uid)).lstrip('@')}\nAmount: <b>+{result['credited_gram']} gram</b>")
     return jsonify(result), (200 if result.get("ok") else 400)
+
+
+
+@app.route("/api/withdraw", methods=["POST"])
+def api_withdraw():
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    data = request.get_json(silent=True) or {}
+    wallet_address = (data.get("wallet_address") or "").strip()[:128]
+    try:
+        amount = round(float(data.get("amount", 0)), 4)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Invalid amount"}), 400
+    if amount <= 0:
+        return jsonify({"ok": False, "error": "Enter a Gram amount greater than 0"}), 400
+    if not wallet_address or len(wallet_address) < 5:
+        return jsonify({"ok": False, "error": "Enter a valid TON wallet address"}), 400
+
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -amount)
+    if not ok:
+        return jsonify({"ok": False, "error": f"Insufficient balance. Have {new_bal:.4f} gram."}), 400
+
+    conn, cursor = get_db()
+    cursor.execute(
+        "INSERT INTO withdraw_requests (user_id, username, amount_gram, wallet_address, status, created_at) "
+        "VALUES (?, ?, ?, ?, 'pending', ?)",
+        (uid, uname, amount, wallet_address, datetime.utcnow().isoformat()),
+    )
+    req_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    log_history(uid, uname, "withdraw requested", f"-> {wallet_address[:20]}...", f"{amount:.4f} gram")
+    _log_to_paidhat(
+        f"💸 <b>Withdraw Requested (#{req_id})</b>\n"
+        f"User: @{uname.lstrip('@')}\n"
+        f"Amount: <b>{amount:.4f} gram</b>\n"
+        f"Wallet: <code>{wallet_address}</code>"
+    )
+    if BOT_TOKEN:
+        try:
+            markup = json.dumps({
+                "inline_keyboard": [[
+                    {"text": "✅ Confirm Sent", "callback_data": f"wd_confirm_{req_id}"},
+                    {"text": "❌ Reject", "callback_data": f"wd_reject_{req_id}"},
+                ]]
+            })
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": OWNER_ID,
+                    "text": (
+                        f"💸 <b>New Withdraw Request #{req_id}</b>\n"
+                        f"User: @{uname.lstrip('@')} (<code>{uid}</code>)\n"
+                        f"Amount: <b>{amount:.4f} gram</b>\n"
+                        f"Wallet: <code>{wallet_address}</code>\n\n"
+                        f"Tap <b>Confirm Sent</b> once you transfer it."
+                    ),
+                    "parse_mode": "HTML",
+                    "reply_markup": markup,
+                },
+                timeout=6,
+            )
+        except Exception:
+            pass
+    return jsonify({
+        "ok": True,
+        "request_id": req_id,
+        "gram_balance": round(new_bal, 4),
+        "message": "Withdraw request sent! It will fetch in your account once confirmed by owner.",
+    })
 
 
 @app.route("/api/rain-stars/convert", methods=["POST"])
@@ -431,29 +529,64 @@ def api_create_order():
     conn.commit()
     conn.close()
     log_history(uid, uname, "bought", item_title, f"{total_gram} gram")
+    _log_to_paidhat(f"🛒 <b>Purchase ({category.title()})</b>\nUser: @{uname.lstrip('@') or uid}\nItem: <b>{item_title}</b>\nRecipient: {recipient}\nAmount: <b>{total_gram} gram</b>")
     return jsonify({"ok": True, "order_id": order_id, "category": category, "item_title": item_title, "total_gram": total_gram, "gram_balance": round(new_bal, 4)})
 
 
 # --- NFT MARKETPLACE & STORAGE ---
 @app.route("/api/nft-market", methods=["GET"])
 def api_nft_market():
+    section = (request.args.get("section") or "buy").strip().lower()
     nft_q = (request.args.get("nft") or "").strip().lower()
     model_q = (request.args.get("model") or "").strip().lower()
     color_q = (request.args.get("color") or "").strip().lower()
+    symbol_q = (request.args.get("symbol") or "").strip().lower()
     conn, cursor = get_db()
     cursor.execute("SELECT * FROM storage_items WHERE for_sale=1 ORDER BY id DESC")
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
     items = []
     for r in rows:
-        if nft_q and nft_q not in (r.get("title") or "").lower():
+        item_sec = (r.get("market_section") or "buy").lower()
+        if section in ("buy", "rent", "fragment") and item_sec != section:
+            continue
+        if nft_q and (nft_q not in (r.get("title") or "").lower() and nft_q != str(r.get("id"))):
             continue
         if model_q and model_q not in (r.get("model_name") or "").lower():
             continue
-        if color_q and color_q not in (r.get("color_name") or "").lower():
+        bg_val = (r.get("background_name") or r.get("color_name") or "").lower()
+        if color_q and color_q not in bg_val:
+            continue
+        if symbol_q and symbol_q not in (r.get("symbol_name") or "").lower():
             continue
         items.append(r)
     return jsonify({"ok": True, "items": items})
+
+
+@app.route("/api/history/user/<int:target_uid>", methods=["GET"])
+def api_history_for_user(target_uid: int):
+    user = _get_auth_user()
+    if not _is_owner(user):
+        return jsonify({"ok": False, "error": "Owner only"}), 403
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM activity_history WHERE user_id=? ORDER BY id DESC LIMIT 100", (target_uid,))
+    rows = cursor.fetchall()
+    conn.close()
+    return jsonify({
+        "ok": True,
+        "user_id": target_uid,
+        "items": [
+            {
+                "id": r["id"],
+                "username": r["username"] or str(target_uid),
+                "action": r["action"],
+                "details": r["details"],
+                "amount_label": r["amount_label"],
+                "created_at": r["created_at"][:19].replace("T", " "),
+            }
+            for r in rows
+        ],
+    })
 
 
 @app.route("/api/nft-market/<int:item_id>/buy", methods=["POST"])
@@ -506,6 +639,7 @@ def api_buy_nft(item_id: int):
         finally:
             conn.close()
     log_history(uid, uname, "bought NFT", item["title"], f"{price:.2f} gram")
+    _log_to_paidhat(f"🎁 <b>NFT Bought</b>\nBuyer: @{uname.lstrip('@') or uid}\nNFT: <b>{item['title']}</b>\nPrice: <b>{price:.2f} gram</b>")
     return jsonify({"ok": True, "gram_balance": round(new_bal, 4), "item_title": item["title"]})
 
 
@@ -546,22 +680,65 @@ def api_add_storage():
     meta = fetch_nft_metadata(gift_url)
     title = (data.get("title") or meta["title"]).strip()[:80]
     model_name = (data.get("model_name") or "Classic").strip()[:40]
-    color_name = (data.get("color_name") or "Blue").strip()[:40]
+    color_name = (data.get("color_name") or data.get("background_name") or "Blue").strip()[:40]
+    symbol_name = (data.get("symbol_name") or "Star").strip()[:40]
+    custom_photo = (data.get("photo_data") or "")[:1_500_000]
+    preview_img = custom_photo if custom_photo.startswith("data:image/") else meta["preview_image"]
     try:
         price = max(0.0, float(data.get("listing_price_gram", 0)))
     except (TypeError, ValueError):
         price = 0.0
-    for_sale = 1
+    # Stay in Storage by default — user confirms before publishing to Market!
+    for_sale = 0
     conn, cursor = get_db()
     cursor.execute(
-        "INSERT INTO storage_items (user_id, username, gift_url, title, model_name, color_name, preview_image, listing_price_gram, for_sale, verified, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'listed', ?)",
-        (int(user["id"]), user.get("username") or "", gift_url, title, model_name, color_name, meta["preview_image"], price, for_sale, datetime.utcnow().isoformat()),
+        "INSERT INTO storage_items (user_id, username, gift_url, title, model_name, color_name, background_name, symbol_name, preview_image, listing_price_gram, for_sale, market_section, verified, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'buy', 1, 'stored', ?)",
+        (int(user["id"]), user.get("username") or "", gift_url, title, model_name, color_name, color_name, symbol_name, preview_img, price, for_sale, datetime.utcnow().isoformat()),
     )
     item_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return jsonify({"ok": True, "id": item_id, "preview_image": meta["preview_image"], "title": title})
+    _log_to_paidhat(f"📦 <b>NFT Added to Storage</b>\nUser: @{(user.get('username') or str(user['id'])).lstrip('@')}\nNFT: <b>{title}</b> (#{item_id})")
+    return jsonify({"ok": True, "id": item_id, "preview_image": preview_img, "title": title})
+
+
+@app.route("/api/storage/<int:item_id>/list", methods=["POST"])
+def api_list_storage_to_market(item_id: int):
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    data = request.get_json(silent=True) or {}
+    section = (data.get("section") or "buy").strip().lower()
+    if section not in ("buy", "rent", "fragment"):
+        section = "buy"
+    try:
+        price = float(data.get("price_gram", 0))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Invalid Gram price"}), 400
+    if price <= 0:
+        return jsonify({"ok": False, "error": "Enter a Gram price greater than 0"}), 400
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM storage_items WHERE id=?", (item_id,))
+    item = cursor.fetchone()
+    if not item or (int(item["user_id"]) != uid and not _is_owner(user)):
+        conn.close()
+        return jsonify({"ok": False, "error": "NFT not found in your storage"}), 404
+    cursor.execute(
+        "UPDATE storage_items SET for_sale=1, listing_price_gram=?, market_section=?, status='listed' WHERE id=?",
+        (round(price, 4), section, item_id),
+    )
+    conn.commit()
+    conn.close()
+    log_history(uid, user.get("username") or "", f"listed NFT ({section})", item["title"], f"{price:.2f} gram")
+    _log_to_paidhat(
+        f"🏷 <b>NFT Listed ({section.title()} Gift)</b>\n"
+        f"Seller: @{(user.get('username') or str(uid)).lstrip('@')}\n"
+        f"NFT: <b>{item['title']}</b> (#{item_id})\n"
+        f"Price: <b>{price:.2f} gram</b>"
+    )
+    return jsonify({"ok": True, "section": section, "price_gram": round(price, 4)})
 
 
 @app.route("/api/history", methods=["GET"])
@@ -578,6 +755,7 @@ def api_history():
         items.append(
             {
                 "id": r["id"],
+                "user_id": int(r["user_id"]) if is_owner else 0,
                 "display_user": f"@{uname.lstrip('@')}" if is_owner else mask_username(uname),
                 "action": r["action"],
                 "details": r["details"],
@@ -783,8 +961,57 @@ def _sync_gw_telegram_posts(gw_id: int):
             pass
 
 
+def _pick_weighted_winners_for_gw(gw_id: int, max_winners: int):
+    conn, cursor = get_db()
+    cursor.execute("SELECT username, user_id, tickets FROM miniapp_giveaway_entries WHERE giveaway_id=?", (gw_id,))
+    pool = []
+    for r in cursor.fetchall():
+        label = r["username"] or str(r["user_id"])
+        pool.extend([label] * max(1, int(r["tickets"] or 1)))
+    if not pool:
+        conn.close()
+        return []
+    winners = list(dict.fromkeys(random.sample(pool, min(len(pool), int(max_winners)))))
+    cursor.execute("UPDATE miniapp_giveaways SET status='ended', winners_json=? WHERE id=?", (json.dumps(winners), gw_id))
+    conn.commit()
+    conn.close()
+    _sync_gw_telegram_posts(gw_id)
+    return winners
+
+
+def _auto_end_expired_giveaways():
+    now_iso = datetime.utcnow().isoformat()
+    conn, cursor = get_db()
+    cursor.execute("SELECT id, max_winners FROM miniapp_giveaways WHERE status='active' AND end_time<=?", (now_iso,))
+    expired = cursor.fetchall()
+    conn.close()
+    for row in expired:
+        try:
+            _pick_weighted_winners_for_gw(int(row["id"]), int(row["max_winners"]))
+        except Exception:
+            pass
+
+
+@app.route("/api/giveaways/<int:gw_id>/reroll", methods=["POST"])
+def api_reroll_giveaway(gw_id: int):
+    user = _get_auth_user()
+    if not _is_owner(user):
+        return jsonify({"ok": False, "error": "Owner only"}), 403
+    conn, cursor = get_db()
+    cursor.execute("SELECT max_winners FROM miniapp_giveaways WHERE id=?", (gw_id,))
+    gw = cursor.fetchone()
+    conn.close()
+    if not gw:
+        return jsonify({"ok": False, "error": "Giveaway not found"}), 404
+    winners = _pick_weighted_winners_for_gw(gw_id, int(gw["max_winners"]))
+    if not winners:
+        return jsonify({"ok": False, "error": "No participants to reroll"}), 400
+    return jsonify({"ok": True, "winners": winners})
+
+
 @app.route("/api/giveaways", methods=["GET"])
 def api_list_giveaways():
+    _auto_end_expired_giveaways()
     conn, cursor = get_db()
     cursor.execute("SELECT * FROM miniapp_giveaways ORDER BY id DESC LIMIT 30")
     rows = cursor.fetchall()
@@ -1075,6 +1302,7 @@ def api_newyear_post():
     conn.commit()
     conn.close()
     log_history(uid, uname, "posted", "Anonymous New Year post -> @Joiwi", f"{cost:.0f} gram")
+    _log_to_paidhat(f"🎄 <b>New Year Anonymous Post</b>\nUser: @{uname.lstrip('@') or uid}\nCost: <b>{cost:.0f} gram</b>")
     return jsonify({"ok": True, "post_id": post_id, "gram_balance": round(new_bal, 4), "cost_gram": cost})
 
 
