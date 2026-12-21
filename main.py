@@ -30,7 +30,7 @@ from config import (
 )
 from db import add_rain_stars, clear_all_demo_stars, get_db, get_setting, init_db, log_history, set_setting
 from keep_alive import keep_alive
-from services import check_rate_limit, fetch_nft_metadata
+from services import check_rate_limit, fetch_nft_metadata, sync_fragment_gifts_cache, sync_marketapp_rent_cache
 
 if not BOT_TOKEN:
     logging.warning("BOT_TOKEN is empty! Set BOT_TOKEN in Render environment variables.")
@@ -342,6 +342,54 @@ async def handle_withdraw_cb(cb: CallbackQuery):
         await cb.answer("Rejected & refunded.")
 
 
+
+
+@dp.callback_query(F.data.startswith("ord_"))
+async def handle_order_fulfill_cb(cb: CallbackQuery):
+    if not is_admin(cb.from_user):
+        return await cb.answer("Owner only!", show_alert=True)
+    parts = cb.data.split("_")
+    action = parts[1]  # done / refund
+    order_id = int(parts[2])
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM market_orders WHERE id=?", (order_id,))
+    ord_row = cursor.fetchone()
+    if not ord_row:
+        conn.close()
+        return await cb.answer("Order not found", show_alert=True)
+    if ord_row["status"] in ("completed", "failed"):
+        conn.close()
+        return await cb.answer(f"Already {ord_row['status']}", show_alert=True)
+    if action == "done":
+        cursor.execute("UPDATE market_orders SET status='completed' WHERE id=?", (order_id,))
+        conn.commit()
+        conn.close()
+        try:
+            await bot.send_message(int(ord_row["user_id"]), f"✅ Your order #{order_id} (<b>{ord_row['item_title']}</b>) is completed!", parse_mode="HTML")
+        except Exception:
+            pass
+        await cb.message.edit_text((cb.message.text or "") + "\n\n✅ COMPLETED", reply_markup=None)
+        await cb.answer("Marked completed!")
+    else:
+        cursor.execute("UPDATE market_orders SET status='failed' WHERE id=?", (order_id,))
+        cursor.execute(
+            "UPDATE user_wallets SET gram_balance=ROUND(gram_balance + ?, 6), updated_at=? WHERE user_id=?",
+            (float(ord_row["total_gram"]), datetime.utcnow().isoformat(), int(ord_row["user_id"])),
+        )
+        conn.commit()
+        conn.close()
+        try:
+            await bot.send_message(
+                int(ord_row["user_id"]),
+                f"❌ Your order #{order_id} (<b>{ord_row['item_title']}</b>) could not be completed. <b>{float(ord_row['total_gram']):.4f} gram</b> has been refunded!",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        await cb.message.edit_text((cb.message.text or "") + "\n\n❌ FAILED & REFUNDED", reply_markup=None)
+        await cb.answer("Refunded!")
+
+
 # --- NEW: /RAIN & /AIRDROP (WORKS WITHOUT ADMIN RIGHTS) ---
 @dp.message(Command("rain"))
 async def cmd_rain(message: Message):
@@ -395,10 +443,11 @@ async def cmd_rain(message: Message):
         add_rain_stars(int(w["user_id"]), w["username"] or "", stars_each, is_demo=demo_on)
 
     sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
+    recipients_str = ", ".join(f"@{html.escape((w['username'] or str(w['user_id'])).lstrip('@'))}" for w in winners)
     caption = (
-        f'<tg-emoji emoji-id="6140901831313728584">🌧</tg-emoji> stars rain\n'
-        f'<b>@{sender_label}</b> rained <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐</tg-emoji> each on {actual_count} active members.\n'
-        f'stars are their own way <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
+        f'<tg-emoji emoji-id="6140901831313728584">⭐</tg-emoji> <b>Stars Rain!</b>\n\n'
+        f'@{sender_label} rained <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐</tg-emoji> on {recipients_str}!\n\n'
+        f'Stars are on their way <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
     )
     vid_id = get_setting("rain_video_id", "")
     if vid_id:
@@ -457,10 +506,13 @@ async def cmd_airdrop(message: Message):
     conn.commit()
     conn.close()
 
-    tag = " [DEMO]" if is_demo else ""
-    caption = f"<b>AIRDROP{tag}!</b>\nFirst <b>{count}</b> user(s) to tap Claim receive <b>{stars_each:g} Stars</b>!"
+    sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
+    caption = (
+        f'<tg-emoji emoji-id="6140901831313728584">⭐</tg-emoji> <b>Stars Airdrop</b>\n\n'
+        f'<b>@{sender_label}</b> gifting {stars_each:g} <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji> to <b>{count}</b> people'
+    )
     markup = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=f"Claim {stars_each:g} Stars ({count} left)", callback_data=f"claim_drop_{drop_id}")]]
+        inline_keyboard=[[InlineKeyboardButton(text="Claim Airdrop", callback_data=f"claim_drop_{drop_id}")]]
     )
     vid_id = get_setting("airdrop_video_id", "")
     if vid_id:
@@ -517,11 +569,15 @@ async def handle_claim_airdrop(callback_query: CallbackQuery):
     try:
         if left > 0:
             markup = InlineKeyboardMarkup(
-                inline_keyboard=[[InlineKeyboardButton(text=f"Claim {float(drop['stars_each']):g} Stars ({left} left)", callback_data=f"claim_drop_{drop_id}")]]
+                inline_keyboard=[[InlineKeyboardButton(text="Claim Airdrop", callback_data=f"claim_drop_{drop_id}")]]
             )
             await callback_query.message.edit_reply_markup(reply_markup=markup)
         else:
-            await callback_query.message.edit_reply_markup(reply_markup=None)
+            claimed_text = 'An airdrop is claimed <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
+            if callback_query.message.caption is not None:
+                await callback_query.message.edit_caption(caption=claimed_text, parse_mode="HTML", reply_markup=None)
+            else:
+                await callback_query.message.edit_text(text=claimed_text, parse_mode="HTML", reply_markup=None)
     except Exception:
         pass
 
@@ -1380,6 +1436,10 @@ async def global_error_handler(event: ErrorEvent):
 
 
 async def main():
+    async def _sync_external_markets():
+        await asyncio.to_thread(sync_fragment_gifts_cache)
+        await asyncio.to_thread(sync_marketapp_rent_cache)
+    scheduler.add_job(_sync_external_markets, "interval", minutes=4)
     scheduler.add_job(daily_announcement, "cron", hour=12, minute=0)
     scheduler.add_job(send_winner_announcement, "cron", day_of_week="sun", hour=12, minute=0)
     scheduler.start()
