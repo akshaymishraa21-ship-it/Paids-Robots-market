@@ -92,6 +92,12 @@ class EditMedia(StatesGroup):
     waiting_airdrop_video = State()
 
 
+class NoticeBroadcast(StatesGroup):
+    waiting_message = State()
+    waiting_button_name = State()
+    waiting_button_link = State()
+
+
 def is_admin(user):
     if not user:
         return False
@@ -1028,8 +1034,129 @@ async def cmd_announcewinner(message: Message):
     await message.reply("✅ Winner announcement sent.")
 
 
+# --- /NOTICE BROADCAST TO ALL BOT USERS (PRESERVES PREMIUM EMOJIS + INLINE BUTTON) ---
+@dp.message(F.chat.type == "private", Command("notice"))
+async def cmd_notice(message: Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        return
+    await state.clear()
+    await state.set_state(NoticeBroadcast.waiting_message)
+    await message.reply(
+        "📢 <b>Notice Broadcast</b>\n\nSend the exact message to send to ALL bot users (supports premium emojis, photo, or video).\nType /cancel to stop.",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(F.chat.type == "private", NoticeBroadcast.waiting_message)
+async def notice_receive_message(message: Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        return
+    html_body = message.html_text or message.text or message.caption or ""
+    photo_id = message.photo[-1].file_id if message.photo else None
+    video_id = message.video.file_id if message.video else None
+    if not html_body and not photo_id and not video_id:
+        return await message.reply("Send text, photo, or video for the notice.")
+    await state.update_data(
+        notice_html=html_body,
+        notice_photo_id=photo_id,
+        notice_video_id=video_id,
+    )
+    await state.set_state(NoticeBroadcast.waiting_button_name)
+    await message.reply("🔘 Send the <b>button name</b> (or type <code>skip</code> for no button):", parse_mode="HTML")
+
+
+@dp.message(F.chat.type == "private", NoticeBroadcast.waiting_button_name)
+async def notice_receive_btn_name(message: Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        return
+    btn_name = (message.text or "").strip()
+    if not btn_name:
+        return await message.reply("Send a button name or type skip.")
+    if btn_name.lower() in ("skip", "no", "none"):
+        await state.update_data(notice_btn_name="", notice_btn_url="")
+        return await _send_notice_to_all(message, state)
+    await state.update_data(notice_btn_name=btn_name)
+    await state.set_state(NoticeBroadcast.waiting_button_link)
+    await message.reply("🔗 Send the <b>button link</b> (must start with <code>https://</code>, <code>http://</code>, or <code>tg://</code>):", parse_mode="HTML")
+
+
+@dp.message(F.chat.type == "private", NoticeBroadcast.waiting_button_link)
+async def notice_receive_btn_link(message: Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        return
+    url = (message.text or "").strip()
+    if not (url.startswith("https://") or url.startswith("http://") or url.startswith("tg://")):
+        return await message.reply("⚠️ Link must start with https://, http://, or tg://")
+    await state.update_data(notice_btn_url=url)
+    await _send_notice_to_all(message, state)
+
+
+async def _send_notice_to_all(message: Message, state: FSMContext):
+    data = await state.get_data()
+    await state.clear()
+    text_html = data.get("notice_html") or ""
+    photo_id = data.get("notice_photo_id")
+    video_id = data.get("notice_video_id")
+    btn_name = data.get("notice_btn_name") or ""
+    btn_url = data.get("notice_btn_url") or ""
+    markup = (
+        InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=btn_name, url=btn_url)]])
+        if (btn_name and btn_url)
+        else None
+    )
+
+    conn, cursor = get_db()
+    user_ids = set()
+    for sql in (
+        "SELECT DISTINCT user_id FROM user_wallets",
+        "SELECT DISTINCT user_id FROM user_balances",
+        "SELECT DISTINCT user_id FROM active_chat_users",
+        "SELECT DISTINCT user_id FROM miniapp_giveaway_entries",
+    ):
+        try:
+            cursor.execute(sql)
+            for row in cursor.fetchall():
+                uid = int(row[0] or 0)
+                if uid > 0:
+                    user_ids.add(uid)
+        except Exception:
+            pass
+    conn.close()
+
+    sent = 0
+    failed = 0
+    status_msg = await message.reply(f"📤 Sending notice to {len(user_ids)} bot user(s)...")
+    for uid in user_ids:
+        try:
+            if photo_id:
+                await bot.send_photo(chat_id=uid, photo=photo_id, caption=text_html or None, reply_markup=markup, parse_mode="HTML")
+            elif video_id:
+                await bot.send_video(chat_id=uid, video=video_id, caption=text_html or None, reply_markup=markup, parse_mode="HTML")
+            else:
+                await bot.send_message(chat_id=uid, text=text_html, reply_markup=markup, parse_mode="HTML")
+            sent += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.05)
+
+    await status_msg.edit_text(f"✅ Notice broadcast complete!\nSent: <b>{sent}</b>\nFailed/Blocked: <b>{failed}</b>", parse_mode="HTML")
+
+
 @dp.message(Command("start"))
 async def handle_start(message: Message):
+    if message.from_user and not message.from_user.is_bot:
+        try:
+            c_u, cur_u = get_db()
+            cur_u.execute(
+                "INSERT INTO user_wallets (user_id, username, gram_balance, rain_stars, demo_rain_stars, updated_at) "
+                "VALUES (?, ?, 0.0, 0.0, 0.0, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, updated_at=excluded.updated_at",
+                (message.from_user.id, message.from_user.username or message.from_user.first_name or "", datetime.utcnow().isoformat()),
+            )
+            c_u.commit()
+            c_u.close()
+        except Exception:
+            pass
     if is_under_maintenance(message.from_user):
         return await message.reply("Under construction. We'll be back shortly!")
     args = message.text.split()
