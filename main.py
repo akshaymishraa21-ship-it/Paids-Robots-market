@@ -144,7 +144,7 @@ def apply_premium_emojis(text):
     return text
 
 
-CHAT_BAL_EMOJI = '<tg-emoji emoji-id="5996699030199997602">💵</tg-emoji>'
+CHAT_BAL_EMOJI = '<tg-emoji emoji-id="5996699030199997602">💎</tg-emoji>'
 PAIDHAT_CHANNEL = "@Paidhat"
 
 
@@ -397,8 +397,8 @@ async def cmd_rain(message: Message):
     sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
     caption = (
         f'<tg-emoji emoji-id="6140901831313728584">🌧</tg-emoji> stars rain\n'
-        f'<b>@{sender_label}</b> rained <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐️</tg-emoji> each on {actual_count} active members.\n'
-        f'stars are on their own way <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
+        f'<b>@{sender_label}</b> rained <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐</tg-emoji> each on {actual_count} active members.\n'
+        f'stars are their own way <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>'
     )
     vid_id = get_setting("rain_video_id", "")
     if vid_id:
