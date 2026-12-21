@@ -238,7 +238,6 @@
 
   // --- Tap Gram balance pill -> Deposit / Withdraw menu; Tap diamond -> 3D rotatable diamond ---
   $("gramMenuBtn")?.addEventListener("click", (e) => {
-    if (e.target.closest("#gramDiamondBtn")) return;
     openModal("walletActionsModal");
   });
   $("chooseDepositBtn")?.addEventListener("click", () => {
@@ -266,36 +265,6 @@
       showToast(data.error || "Withdraw failed");
     }
   });
-
-  // 3D rotatable Gram diamond (drag with finger/mouse)
-  let dmRotX = 0, dmRotY = 0, dmDrag = false, dmLastX = 0, dmLastY = 0;
-  function applyDiamondRot() {
-    const card = $("diamondCard3d");
-    if (card) card.style.transform = `rotateX(${dmRotX}deg) rotateY(${dmRotY}deg)`;
-  }
-  $("gramDiamondBtn")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const balTxt = $("gramBalanceVal")?.textContent || "0.0 gram";
-    if ($("diamondBalText")) $("diamondBalText").textContent = balTxt.replace("gram", "Grams");
-    dmRotX = 6; dmRotY = -12;
-    applyDiamondRot();
-    openModal("diamond3dModal");
-  });
-  const dmStage = $("diamondStage");
-  if (dmStage) {
-    dmStage.addEventListener("pointerdown", (e) => { dmDrag = true; dmLastX = e.clientX; dmLastY = e.clientY; dmStage.setPointerCapture?.(e.pointerId); });
-    dmStage.addEventListener("pointermove", (e) => {
-      if (!dmDrag) return;
-      dmRotY += (e.clientX - dmLastX) * 0.7;
-      dmRotX -= (e.clientY - dmLastY) * 0.7;
-      dmRotX = Math.max(-55, Math.min(55, dmRotX));
-      dmLastX = e.clientX; dmLastY = e.clientY;
-      applyDiamondRot();
-    });
-    const endDm = () => { dmDrag = false; };
-    dmStage.addEventListener("pointerup", endDm);
-    dmStage.addEventListener("pointercancel", endDm);
-  }
 
   $("shareEarnBtn").addEventListener("click", () => {
     const url = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent("Join Paidsgame Market!")}`;
@@ -454,15 +423,56 @@
   }
 
   async function loadNftMarket() {
+    const sec = state.nftSection || "buy";
+    const grid = $("nftMarketGrid");
+    if (sec === "fragment") {
+      const fq = new URLSearchParams({
+        q: $("nftFilterName")?.value || "",
+        model: $("nftFilterModel")?.value || "",
+        background: $("nftFilterColor")?.value || "",
+        symbol: $("nftFilterSymbol")?.value || "",
+      });
+      const { data } = await api(`/api/fragment/gifts?${fq.toString()}`);
+      const items = (data.ok && Array.isArray(data.items)) ? data.items : [];
+      if (!items.length) {
+        grid.innerHTML = `<div class="card glass small-note" style="grid-column:span 2;text-align:center;">No Fragment gifts synced yet.</div>`;
+        return;
+      }
+      grid.innerHTML = items.map((it) => `
+        <div class="nft-card glass">
+          <div class="nft-img-wrap">${it.image_url ? `<img src="${it.image_url}" alt="${it.name}" />` : ``}</div>
+          <div class="cat-title" style="font-size:13px;">${it.name}</div>
+          <div class="small-note">${it.model || it.collection}</div>
+          <div class="cat-price">${Number(it.price_gram || 0).toFixed(2)} gram</div>
+          <button class="glass-btn primary full" style="padding:7px;" onclick="window.__buyFragmentGift('${it.external_id}', '${it.name.replace(/'/g, "")}', ${Number(it.price_gram || 0)})">Buy</button>
+        </div>`).join("");
+      return;
+    }
+    if (sec === "rent") {
+      const { data } = await api(`/api/rent/listings?q=${encodeURIComponent($("nftFilterName")?.value || "")}`);
+      const items = (data.ok && Array.isArray(data.items)) ? data.items : [];
+      if (!items.length) {
+        grid.innerHTML = `<div class="card glass small-note" style="grid-column:span 2;text-align:center;">No rental NFTs synced yet.</div>`;
+        return;
+      }
+      grid.innerHTML = items.map((it) => `
+        <div class="nft-card glass">
+          <div class="nft-img-wrap">${it.image_url ? `<img src="${it.image_url}" alt="${it.name}" />` : ``}</div>
+          <div class="cat-title" style="font-size:13px;">${it.name}</div>
+          <div class="small-note">${it.collection}</div>
+          <div class="cat-price">${Number(it.price_per_day_gram || 0).toFixed(2)} gram/day</div>
+          <button class="glass-btn primary full" style="padding:7px;" onclick="window.__rentNftItem('${it.external_id}', '${it.name.replace(/'/g, "")}', ${Number(it.price_per_day_gram || 0)})">Rent</button>
+        </div>`).join("");
+      return;
+    }
     const q = new URLSearchParams({
-      section: state.nftSection || "buy",
+      section: sec,
       nft: $("nftFilterName")?.value || "",
       model: $("nftFilterModel")?.value || "",
       color: $("nftFilterColor")?.value || "",
       symbol: $("nftFilterSymbol")?.value || "",
     });
     const { data } = await api(`/api/nft-market?${q.toString()}`);
-    const grid = $("nftMarketGrid");
     if (!data.ok || !data.items.length) {
       grid.innerHTML = `<div class="card glass small-note" style="grid-column:span 2;text-align:center;">No NFT gifts listed yet. Tap Add Gifts to list yours!</div>`;
       return;
