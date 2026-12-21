@@ -110,7 +110,7 @@
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     $("snowCanvas").classList.toggle("visible", tabName === "newyear");
-    if (tabName === "giveaway") loadGiveaways();
+    if (tabName === "giveaway") { loadGiveaways(); refreshHosterPfp(); }
     if (tabName === "storage") loadStorage();
     if (tabName === "all") loadHistory();
     if (tabName === "newyear") startSnow();
@@ -404,6 +404,7 @@
     st.textContent = `Added ${data.title} (${state.gwGroups.length}/7)`;
     renderGwChips();
     drawGiveawayBanner();
+    refreshHosterPfp();
   });
 
   function renderGwChips() {
@@ -458,20 +459,47 @@
   $("gwPrizeInput").addEventListener("input", drawGiveawayBanner);
   $("gwHostedByInput").addEventListener("input", () => { drawGiveawayBanner(); refreshHosterPfp(); });
 
+  function loadHosterPfpNow(target) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => { clearTimeout(timer); resolve(img); };
+      img.onerror = () => { clearTimeout(timer); resolve(null); };
+      const hdr = state.initData ? `&initData=${encodeURIComponent(state.initData)}` : "";
+      img.src = `/api/hoster-pfp?target=${encodeURIComponent(target)}${hdr}`;
+    });
+  }
+
   $("createGwBtn").addEventListener("click", async () => {
     if (!state.gwGroups.length) return showToast("Add at least 1 group with +");
     const prize_text = $("gwPrizeInput").value.trim();
     if (!prize_text) return showToast("Enter prize description");
+    const hosted_by = $("gwHostedByInput").value.trim();
+    let finalPhoto = state.gwPhotoData;
+    if (!finalPhoto) {
+      // Ensure hoster real PFP is loaded inside the banner card before exporting!
+      if (!state.hosterPfpImg || !state.hosterPfpImg.complete || state.hosterPfpImg.naturalWidth === 0) {
+        const fetched = await loadHosterPfpNow(hosted_by || state.gwGroups[0] || "");
+        if (fetched) state.hosterPfpImg = fetched;
+      }
+      drawGiveawayBanner();
+      try {
+        finalPhoto = $("gwBannerCanvas").toDataURL("image/png");
+      } catch (_) {
+        finalPhoto = "";
+      }
+    }
     const { data } = await api("/api/giveaways", {
       method: "POST",
       body: JSON.stringify({
         target_chats: state.gwGroups,
-        hosted_by: $("gwHostedByInput").value.trim(),
+        hosted_by,
         prize_text,
         description: $("gwDescInput")?.value.trim() || "",
         duration_minutes: parseInt($("gwDurationInput").value || "60", 10),
         max_winners: parseInt($("gwWinnersInput").value || "1", 10),
-        photo_data: state.gwPhotoData,
+        photo_data: finalPhoto,
       }),
     });
     if (data.ok) {
@@ -498,12 +526,51 @@
   window.__openJoinGw = (id, encoded) => {
     state.activeJoinGwId = id;
     const chats = JSON.parse(decodeURIComponent(encoded));
-    $("gwJoinChecklist").innerHTML = chats.map((c) => `
-      <div class="row-between card glass" style="margin:0;padding:10px 12px;">
-        <a href="https://t.me/${c.replace("@","")}" target="_blank" style="color:#fff;text-decoration:none;font-weight:600;">${c}</a>
-        <span data-check-chat="${c}" class="badge-pending">Tap after join</span>
-      </div>`).join("");
+    state.gwJoinChats = chats;
+    state.gwTappedChats = new Set();
+    const verifyBtn = $("gwCheckVerifyBtn");
+    if (verifyBtn) {
+      verifyBtn.textContent = `Check & Get Ticket (0/${chats.length})`;
+      verifyBtn.style.background = "";
+    }
+    $("gwJoinChecklist").innerHTML = chats.map((c) => {
+      const safe = c.replace(/'/g, "");
+      const link = c.startsWith("-") ? "#" : `https://t.me/${c.replace("@","")}`;
+      return `
+        <div class="row-between card glass" style="margin:0;padding:10px 12px;cursor:pointer;" onclick="window.__tapJoinGroup('${safe}', '${link}')">
+          <span style="color:#fff;font-weight:600;">${c}</span>
+          <span data-check-chat="${c}" class="badge-pending">Tap to join</span>
+        </div>`;
+    }).join("");
     openModal("gwJoinModal");
+  };
+
+  window.__tapJoinGroup = (chat, link) => {
+    if (link && link !== "#") {
+      if (tg && tg.openTelegramLink && link.startsWith("https://t.me/")) tg.openTelegramLink(link);
+      else window.open(link, "_blank");
+    }
+    if (!state.gwTappedChats) state.gwTappedChats = new Set();
+    state.gwTappedChats.add(chat);
+    const badge = document.querySelector(`[data-check-chat="${chat}"]`);
+    if (badge) {
+      badge.className = "badge-verified";
+      badge.textContent = "✓ Joined";
+    }
+    const total = (state.gwJoinChats || []).length;
+    const done = state.gwTappedChats.size;
+    const verifyBtn = $("gwCheckVerifyBtn");
+    if (verifyBtn) {
+      verifyBtn.textContent = done >= total ? "✓ All Joined — Tap to Enter!" : `Check & Get Ticket (${done}/${total})`;
+      if (done >= total) {
+        verifyBtn.style.background = "rgba(56, 229, 155, 0.34)";
+      }
+    }
+    if (done >= total && total > 0) {
+      showToast("All groups ticked! Tap Enter to confirm your ticket.", 3200);
+    } else {
+      showToast(`${done}/${total} ticked — tap the next group!`);
+    }
   };
 
   $("gwCheckVerifyBtn").addEventListener("click", async () => {
@@ -516,7 +583,11 @@
       });
     }
     if (data.ok) { showToast(`Ticket granted! ${data.bonus_hint}`); closeModal("gwJoinModal"); loadGiveaways(); }
-    else showToast(data.error || "Join all groups first");
+    else {
+      const msg = data.error || "Join all groups first";
+      showToast(msg, 3500);
+      if (tg && tg.showAlert) { try { tg.showAlert(msg); } catch (_) {} }
+    }
   });
 
   window.__pickGw = async (id) => {
