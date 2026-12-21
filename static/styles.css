@@ -438,41 +438,13 @@ html, body {
   }
 }
 
-/* Interactive 3D Rotating Gram Diamond */
-.diamond-stage {
-  perspective: 900px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 10px 26px;
-  touch-action: none;
-  user-select: none;
-}
-.diamond-card-3d {
-  position: relative;
-  width: 240px;
-  padding: 26px 18px;
-  border-radius: 26px;
-  background: linear-gradient(145deg, rgba(16, 134, 255, 0.85), rgba(7, 45, 130, 0.92));
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 22px 50px rgba(0, 102, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  transform-style: preserve-3d;
-  transition: transform 0.08s linear;
-  cursor: grab;
-}
-.diamond-card-3d:active { cursor: grabbing; }
-.diamond-svg {
-  width: 120px;
-  height: 110px;
-  display: block;
-  margin: 0 auto;
-  filter: drop-shadow(0 12px 24px rgba(130, 210, 255, 0.65));
-  transform: translateZ(34px);
-}
-.diamond-glow {
-  position: absolute;
-  inset: 0;
-  border-radius: 26px;
-  background: radial-gradient(circle at 50% 25%, rgba(255, 255, 255, 0.36), transparent 65%);
-  pointer-events: none;
+
+
+/* Gram diamond icon stays completely flat and static on tap/hover/active */
+.balance-pill .tg-emoji-box,
+.balance-pill .tg-emoji-box:hover,
+.balance-pill .tg-emoji-box:active {
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
 }
