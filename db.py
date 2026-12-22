@@ -225,6 +225,7 @@ def init_db():
                 rain_stars REAL DEFAULT 0.0,
                 demo_rain_stars REAL DEFAULT 0.0,
                 tickets INTEGER DEFAULT 0,
+                referred_by BIGINT,
                 updated_at DATETIME
             )""",
             """CREATE TABLE IF NOT EXISTS processed_txs (
@@ -409,6 +410,7 @@ def init_db():
             "ALTER TABLE airdrops ADD COLUMN message_id BIGINT",
             "ALTER TABLE rent_nfts ADD COLUMN model TEXT DEFAULT ''",
             "ALTER TABLE rent_nfts ADD COLUMN background TEXT DEFAULT ''",
+            "ALTER TABLE user_wallets ADD COLUMN referred_by BIGINT",
         )
         for alter in alters:
             try:
