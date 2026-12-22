@@ -3,6 +3,9 @@
   if (tg) {
     tg.ready();
     tg.expand();
+    if (tg.platform === "android" || /android/i.test(navigator.userAgent)) {
+      document.body.classList.add("platform-android");
+    }
     try { tg.setHeaderColor("#000000"); tg.setBackgroundColor("#000000"); } catch (_) {}
   }
 
@@ -110,10 +113,10 @@
       try {
         window.lottie.loadAnimation({
           container: el,
-          renderer: "svg",
-          loop: true,
+          renderer: "canvas",
+          loop: !el.closest(".nft-scroll-card"),
           autoplay: true,
-          animationData: JSON.parse(JSON.stringify(asset.data)),
+          animationData: asset.data,
         });
       } catch (_) {}
     } else if (asset.type === "webm") {
@@ -1022,7 +1025,7 @@
   loadMe();
   loadPrices();
   handleStartParam();
-  setInterval(loadPrices, 5000);
+  setInterval(() => { if (!document.hidden) loadPrices(); }, 60000);
 })();
 
 /* === Paidsgame v4: Dynamic Filters, Paginated Fragment, Live Rent, Buy Confirm, About Us & History, Emoji Hydration === */
@@ -1061,7 +1064,7 @@
   }
 
   function gramEmojiHtml() {
-    return `<span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>`;
+    return `<svg class="card-diamond-svg" viewBox="0 0 24 24" fill="#5cb8ff" aria-hidden="true"><path d="M12 2L3 9l9 13 9-13-9-7zm0 3.2L17.4 9H6.6L12 5.2z"/></svg>`;
   }
 
   function matchesFilter(item, flt) {
@@ -1575,7 +1578,7 @@
             ${imgHtml}
             <div class="nft-scroll-meta">
               <span class="nft-scroll-title">${title}</span>
-              <span class="nft-scroll-price">${Number(price.toFixed(2))} <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span></span>
+              <span class="nft-scroll-price">${Number(price.toFixed(2))} <svg class="card-diamond-svg" viewBox="0 0 24 24" fill="#5cb8ff" aria-hidden="true"><path d="M12 2L3 9l9 13 9-13-9-7zm0 3.2L17.4 9H6.6L12 5.2z"/></svg></span>
             </div>
             <div class="card-actions">
               <button class="glass-btn primary" data-v4-buy="${payload}" type="button">Buy</button>
@@ -1668,7 +1671,11 @@
       if (clr) clr.style.display = "none";
       loadBuyGiftsFiltered();
     });
-    document.getElementById("giftSearchInput")?.addEventListener("input", loadBuyGiftsFiltered);
+    let _giftSearchT = null;
+    document.getElementById("giftSearchInput")?.addEventListener("input", () => {
+      clearTimeout(_giftSearchT);
+      _giftSearchT = setTimeout(loadBuyGiftsFiltered, 300);
+    });
 
     setupBannerAutoSwipe();
     setupGiftModes();
