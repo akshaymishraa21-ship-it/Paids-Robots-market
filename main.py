@@ -28,9 +28,9 @@ from config import (
     OWNER_ID,
     STARS_PER_POST,
 )
-from db import add_rain_stars, clear_all_demo_stars, get_db, get_setting, init_db, log_history, set_setting
+from db import add_rain_stars, atomic_adjust_gram_balance, clear_all_demo_stars, get_db, get_setting, init_db, log_history, set_setting
 from keep_alive import keep_alive
-from services import check_rate_limit, fetch_nft_metadata, sync_fragment_gifts_cache, sync_marketapp_rent_cache
+from services import check_rate_limit, fetch_nft_metadata, get_live_prices, sync_fragment_gifts_cache, sync_marketapp_rent_cache
 
 if not BOT_TOKEN:
     logging.warning("BOT_TOKEN is empty! Set BOT_TOKEN in Render environment variables.")
@@ -521,24 +521,27 @@ async def cmd_rain(message: Message):
         conn.close()
         return await message.reply("No active members tracked in this chat yet! Ask people to chat first.")
 
+    conn.close()
     actual_count = min(len(candidates), count)
     total_needed = round(actual_count * stars_each, 2)
+    sender_uname = message.from_user.username or message.from_user.first_name or ""
     if not demo_on:
-        cursor.execute("SELECT rain_stars FROM user_wallets WHERE user_id=?", (message.from_user.id,))
-        w_row = cursor.fetchone()
-        have_stars = float(w_row["rain_stars"] or 0) if w_row else 0.0
-        if have_stars < total_needed:
-            conn.close()
+        prices = get_live_prices()
+        star_rate = float(prices["stars"]["gram_per_star"])
+        cost_gram = round(total_needed * star_rate, 4)
+        ok, bal = atomic_adjust_gram_balance(message.from_user.id, sender_uname, -cost_gram)
+        if not ok:
             return await message.reply(
-                f"❌ You need <b>{total_needed:g} Stars</b> real balance to rain (have {have_stars:g}). Deposit/top up first!",
+                f"❌ You need <b>{cost_gram:.4f} Gram</b> to rain <b>{total_needed:g} Stars</b> (have <b>{bal:.4f} Gram</b>). Deposit Gram in the Mini App first!",
                 parse_mode="HTML",
             )
-        cursor.execute(
-            "UPDATE user_wallets SET rain_stars=ROUND(rain_stars - ?, 4), updated_at=? WHERE user_id=?",
-            (total_needed, datetime.utcnow().isoformat(), message.from_user.id),
+        log_history(
+            message.from_user.id,
+            sender_uname,
+            "rain",
+            f"Rained {total_needed:g} Stars ({actual_count}x{stars_each:g})",
+            f"-{cost_gram:.4f} gram",
         )
-        conn.commit()
-    conn.close()
 
     winners = random.sample(candidates, actual_count)
     for w in winners:
@@ -584,21 +587,19 @@ async def cmd_airdrop(message: Message):
 
     is_demo = 1 if get_setting("demo_mode", "0") == "1" else 0
     total_needed = round(count * stars_each, 2)
-    conn, cursor = get_db()
+    sender_uname = message.from_user.username or message.from_user.first_name or ""
+    cost_gram = 0.0
     if not is_demo:
-        cursor.execute("SELECT rain_stars FROM user_wallets WHERE user_id=?", (message.from_user.id,))
-        w_row = cursor.fetchone()
-        have_stars = float(w_row["rain_stars"] or 0) if w_row else 0.0
-        if have_stars < total_needed:
-            conn.close()
+        prices = get_live_prices()
+        star_rate = float(prices["stars"]["gram_per_star"])
+        cost_gram = round(total_needed * star_rate, 4)
+        ok, bal = atomic_adjust_gram_balance(message.from_user.id, sender_uname, -cost_gram)
+        if not ok:
             return await message.reply(
-                f"❌ You need <b>{total_needed:g} Stars</b> real balance for this airdrop (have {have_stars:g}).",
+                f"❌ You need <b>{cost_gram:.4f} Gram</b> for an airdrop of <b>{total_needed:g} Stars</b> (have <b>{bal:.4f} Gram</b>). Deposit Gram in the Mini App first!",
                 parse_mode="HTML",
             )
-        cursor.execute(
-            "UPDATE user_wallets SET rain_stars=ROUND(rain_stars - ?, 4), updated_at=? WHERE user_id=?",
-            (total_needed, datetime.utcnow().isoformat(), message.from_user.id),
-        )
+    conn, cursor = get_db()
     cursor.execute(
         "INSERT INTO airdrops (creator_id, chat_id, max_claims, stars_each, is_demo, status, created_at) "
         "VALUES (?, ?, ?, ?, ?, 'active', ?)",
@@ -607,6 +608,14 @@ async def cmd_airdrop(message: Message):
     drop_id = cursor.lastrowid
     conn.commit()
     conn.close()
+    if not is_demo:
+        log_history(
+            message.from_user.id,
+            sender_uname,
+            "airdrop",
+            f"Airdrop {total_needed:g} Stars ({count}x{stars_each:g})",
+            f"-{cost_gram:.4f} gram",
+        )
 
     sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
     caption = (
