@@ -27,7 +27,7 @@
   };
 
   const OWNER_SPLASH_ROW_1 = ["5471981853445463256", "5366288132834599020", "5222153814974410852"];
-  const OWNER_SPLASH_ROW_2 = ["5163838836383417475", "5163383745943700650", "5163636341560313101"];
+  const OWNER_SPLASH_ROW_2 = ["5163643200623084548", "5163421919613027749", "5166100669240706568"];
 
   function applyOwnerSplashEmojis() {
     const friends = $("splashFriends");
@@ -125,6 +125,15 @@
   document.querySelectorAll("[data-close-modal]").forEach((b) => b.addEventListener("click", () => closeModal(b.dataset.closeModal)));
   document.querySelectorAll(".modal-backdrop").forEach((bd) => bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.remove("open"); }));
 
+  // Immediately render avatar & owner bar from Telegram WebApp user (never wait for API)
+  const _tgUser = tg && tg.initDataUnsafe ? tg.initDataUnsafe.user : null;
+  if (_tgUser) {
+    renderAvatar(_tgUser.photo_url, _tgUser.first_name || _tgUser.username || "P");
+    if (Number(_tgUser.id) === 6146191046 || String(_tgUser.username || "").toLowerCase() === "disturbor") {
+      $("ownerBar")?.classList.add("visible");
+    }
+  }
+
   // --- Load User Profile & Owner Controls ---
   async function loadMe() {
     const { data } = await api("/api/me");
@@ -141,7 +150,7 @@
       window.PaidsWallet.setTargetAddresses(state.depositAddress, state.depositWalletAddress);
       window.PaidsWallet.setConnectedAddress(state.connectedWallet);
     }
-    $("gramBalanceVal").textContent = `${Number(data.gram_balance || 0).toFixed(1)} gram`;
+    $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance || 0).toFixed(2))}`; if ($("userTicketsVal")) $("userTicketsVal").textContent = String(data.tickets || 0);
     $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
     renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
 
@@ -166,7 +175,8 @@
 
   function renderAvatar(url, name) {
     const box = $("userAvatarBox");
-    if (url) box.innerHTML = `<img src="${url}" alt="" />`;
+    if (!box) return;
+    if (url) box.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" />`;
     else box.textContent = (name || "P").charAt(0).toUpperCase();
   }
 
@@ -727,6 +737,7 @@
   };
 
   // --- History (Privacy masked for public, full for @disturbor) ---
+  window.__loadHistory = loadHistory;
   async function loadHistory() {
     const { data } = await api("/api/history");
     const host = $("historyList");
@@ -949,7 +960,7 @@
   }
 
   function gramEmojiHtml() {
-    return `<span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;">💎</span>`;
+    return `<span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>`;
   }
 
   function matchesFilter(item, flt) {
@@ -1111,7 +1122,7 @@
         if (t) t.textContent = currentSpinItem.title || "Try Game to Win";
         if (sl) sl.value = "1";
         updateSpinCost();
-        document.getElementById("spinModal")?.classList.add("open");
+        const sm = document.getElementById("spinModal"); sm?.classList.add("open"); hydrateEmojisInside(sm);
       });
     });
   }
@@ -1199,13 +1210,33 @@
     }
   }
 
+
+  // Buy for Yourself button inside Stars/Premium order modal
+  document.getElementById("buyForSelfBtn")?.addEventListener("click", () => {
+    const u = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user) || null;
+    const uname = u && u.username ? String(u.username).trim() : "";
+    const inp = document.getElementById("orderRecipientInput");
+    if (!uname) {
+      try {
+        if (window.Telegram?.WebApp?.showAlert) window.Telegram.WebApp.showAlert("You don't have a @username. Please write a username below.");
+        else alert("You don't have a @username. Please write a username below.");
+      } catch (_) {}
+      if (inp) inp.focus();
+      return;
+    }
+    if (inp) {
+      inp.value = `@${uname}`;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+
   function initV4() {
     document.getElementById("ticketPillBtn")?.addEventListener("click", () => {
       alertMsg("Paidsgame Tickets will work in a future upcoming update!");
     });
     document.getElementById("openAboutHistoryBtn")?.addEventListener("click", () => {
       document.getElementById("aboutHistoryModal")?.classList.add("open");
-      if (typeof loadHistory === "function") loadHistory();
+      if (typeof window.__loadHistory === "function") window.__loadHistory();
     });
     document.getElementById("buyConfirmYesBtn")?.addEventListener("click", executeConfirmedBuy);
     document.getElementById("fragLoadMoreBtn")?.addEventListener("click", () => loadFragmentPage(false));
