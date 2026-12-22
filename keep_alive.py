@@ -1415,21 +1415,65 @@ def _sync_gw_telegram_posts(gw_id: int):
             pass
 
 
-def _pick_weighted_winners_for_gw(gw_id: int, max_winners: int):
+def _pick_weighted_winners_for_gw(gw_id: int, max_winners: int, exclude_prev=None):
     conn, cursor = get_db()
     cursor.execute("SELECT username, user_id, tickets FROM miniapp_giveaway_entries WHERE giveaway_id=?", (gw_id,))
-    pool = []
-    for r in cursor.fetchall():
-        label = r["username"] or str(r["user_id"])
-        pool.extend([label] * max(1, int(r["tickets"] or 1)))
-    if not pool:
+    rows = cursor.fetchall()
+    cursor.execute("SELECT creator_id, prize_text FROM miniapp_giveaways WHERE id=?", (gw_id,))
+    gw_row = cursor.fetchone()
+    if not rows:
+        cursor.execute("UPDATE miniapp_giveaways SET status='ended', winners_json='[]' WHERE id=?", (gw_id,))
+        conn.commit()
         conn.close()
+        _sync_gw_telegram_posts(gw_id)
         return []
-    winners = list(dict.fromkeys(random.sample(pool, min(len(pool), int(max_winners)))))
+    candidates = []
+    for r in rows:
+        label = (r["username"] or str(r["user_id"])).lstrip("@")
+        candidates.append((label, max(1, int(r["tickets"] or 1))))
+    excl = {str(x).lstrip("@") for x in (exclude_prev or [])}
+    filtered = [c for c in candidates if c[0] not in excl]
+    if len(filtered) >= max(1, int(max_winners)):
+        candidates = filtered
+    winners = []
+    remaining = list(candidates)
+    target = min(len(remaining), max(1, int(max_winners)))
+    while len(winners) < target and remaining:
+        total_w = sum(w for _, w in remaining)
+        pick = random.uniform(0, total_w)
+        acc = 0.0
+        chosen_idx = 0
+        for idx, (lbl, w) in enumerate(remaining):
+            acc += w
+            if pick <= acc:
+                chosen_idx = idx
+                break
+        winners.append(remaining.pop(chosen_idx)[0])
     cursor.execute("UPDATE miniapp_giveaways SET status='ended', winners_json=? WHERE id=?", (json.dumps(winners), gw_id))
     conn.commit()
     conn.close()
     _sync_gw_telegram_posts(gw_id)
+    if BOT_TOKEN and gw_row and gw_row["creator_id"]:
+        try:
+            w_text = ", ".join(f"@{w}" for w in winners)
+            markup = json.dumps({"inline_keyboard": [[{"text": "🔁 Reroll Winner", "callback_data": f"gw_reroll_{gw_id}"}]]})
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": int(gw_row["creator_id"]),
+                    "text": (
+                        f"🏆 <b>Giveaway #{gw_id} Ended!</b>\n"
+                        f"Prize: <b>{gw_row['prize_text']}</b>\n"
+                        f"Winner(s): <b>{w_text}</b>\n\n"
+                        f"Tap <b>Reroll Winner</b> anytime to pick a different weighted winner."
+                    ),
+                    "parse_mode": "HTML",
+                    "reply_markup": markup,
+                },
+                timeout=6,
+            )
+        except Exception:
+            pass
     return winners
 
 
@@ -1449,15 +1493,22 @@ def _auto_end_expired_giveaways():
 @app.route("/api/giveaways/<int:gw_id>/reroll", methods=["POST"])
 def api_reroll_giveaway(gw_id: int):
     user = _get_auth_user()
-    if not _is_owner(user):
-        return jsonify({"ok": False, "error": "Owner only"}), 403
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
     conn, cursor = get_db()
-    cursor.execute("SELECT max_winners FROM miniapp_giveaways WHERE id=?", (gw_id,))
+    cursor.execute("SELECT creator_id, max_winners, winners_json FROM miniapp_giveaways WHERE id=?", (gw_id,))
     gw = cursor.fetchone()
     conn.close()
     if not gw:
         return jsonify({"ok": False, "error": "Giveaway not found"}), 404
-    winners = _pick_weighted_winners_for_gw(gw_id, int(gw["max_winners"]))
+    if not (_is_owner(user) or int(gw["creator_id"]) == uid):
+        return jsonify({"ok": False, "error": "Only the giveaway creator can reroll"}), 403
+    try:
+        prev_winners = json.loads(gw["winners_json"] or "[]")
+    except Exception:
+        prev_winners = []
+    winners = _pick_weighted_winners_for_gw(gw_id, int(gw["max_winners"]), exclude_prev=prev_winners)
     if not winners:
         return jsonify({"ok": False, "error": "No participants to reroll"}), 400
     return jsonify({"ok": True, "winners": winners})
@@ -1467,7 +1518,11 @@ def api_reroll_giveaway(gw_id: int):
 def api_list_giveaways():
     _auto_end_expired_giveaways()
     conn, cursor = get_db()
-    cursor.execute("SELECT * FROM miniapp_giveaways ORDER BY id DESC LIMIT 30")
+    include_ended = request.args.get("include_ended", "0") == "1"
+    if include_ended:
+        cursor.execute("SELECT * FROM miniapp_giveaways ORDER BY id DESC LIMIT 30")
+    else:
+        cursor.execute("SELECT * FROM miniapp_giveaways WHERE status='active' ORDER BY end_time ASC LIMIT 30")
     rows = cursor.fetchall()
     items = []
     for row in rows:
