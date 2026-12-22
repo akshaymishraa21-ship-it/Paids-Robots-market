@@ -385,6 +385,16 @@ def init_db():
                 claimed_at DATETIME NOT NULL,
                 UNIQUE(airdrop_id, user_id)
             )""",
+            """CREATE TABLE IF NOT EXISTS nft_connect_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id BIGINT NOT NULL,
+                username TEXT,
+                item_title TEXT NOT NULL,
+                external_id TEXT DEFAULT '',
+                ton_connect_link TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
+                created_at DATETIME NOT NULL
+            )""",
         ]
         for ddl in tables:
             cursor.execute(ddl)
