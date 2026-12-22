@@ -1173,9 +1173,33 @@ def api_buy_nft(item_id: int):
             return jsonify({"ok": False, "error": str(e)}), 500
         finally:
             conn.close()
-    log_history(uid, uname, "bought NFT", item["title"], f"{price:.2f} gram")
-    _log_to_paidhat(f"🎁 <b>NFT Bought</b>\nBuyer: @{uname.lstrip('@') or uid}\nNFT: <b>{item['title']}</b>\nPrice: <b>{price:.2f} gram</b>")
-    return jsonify({"ok": True, "gram_balance": round(new_bal, 4), "item_title": item["title"]})
+    seller_uname = item["username"] or str(seller_id)
+    log_history(uid, uname, "bought NFT", item["title"], f"-{price:.2f}")
+    log_history(seller_id, seller_uname, "sold NFT", f"{item['title']} -> @{uname.lstrip('@') or uid}", f"+{price:.2f}")
+    _log_to_paidhat(f"🎁 <b>NFT Sold</b>\nBuyer: @{uname.lstrip('@') or uid}\nSeller: @{seller_uname.lstrip('@')}\nNFT: <b>{item['title']}</b>\nPrice: <b>{price:.2f}</b>")
+    if BOT_TOKEN:
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": seller_id,
+                    "text": f"💰 <b>Your NFT Sold!</b>\nGift: <b>{item['title']}</b>\nBuyer: @{uname.lstrip('@') or uid}\nCredited: <b>+{price:g}</b> <tg-emoji emoji-id=\"5310175153911541848\">💎</tg-emoji>",
+                    "parse_mode": "HTML",
+                },
+                timeout=5,
+            )
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": uid,
+                    "text": f"✅ <b>NFT Purchased!</b>\nGift: <b>{item['title']}</b> has been transferred to your Inventory!\nPaid: <b>{price:g}</b> <tg-emoji emoji-id=\"5310175153911541848\">💎</tg-emoji>",
+                    "parse_mode": "HTML",
+                },
+                timeout=5,
+            )
+        except Exception:
+            pass
+    return jsonify({"ok": True, "gram_balance": round(new_bal, 4), "new_balance": round(new_bal, 4), "item_title": item["title"]})
 
 
 @app.route("/api/nft-market/<int:item_id>", methods=["DELETE"])
