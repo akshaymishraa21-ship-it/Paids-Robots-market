@@ -3,9 +3,6 @@
   if (tg) {
     tg.ready();
     tg.expand();
-    if (tg.platform === "android" || /android/i.test(navigator.userAgent)) {
-      document.body.classList.add("platform-android");
-    }
     try { tg.setHeaderColor("#000000"); tg.setBackgroundColor("#000000"); } catch (_) {}
   }
 
@@ -106,21 +103,30 @@
   async function renderCustomEmoji(el, emojiId) {
     if (!el || !emojiId || el.dataset.emojiDone === emojiId) return;
     el.dataset.emojiDone = emojiId;
+    const isStatic = el.dataset.emojiStatic === "1"
+      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static"));
     const asset = await _fetchEmojiAsset(emojiId);
     if (!asset || !el.isConnected) return;
     if (asset.type === "tgs" && window.lottie) {
       el.innerHTML = "";
       try {
-        window.lottie.loadAnimation({
+        const anim = window.lottie.loadAnimation({
           container: el,
-          renderer: "canvas",
-          loop: !el.closest(".nft-scroll-card"),
-          autoplay: true,
-          animationData: asset.data,
+          renderer: "svg",
+          loop: !isStatic,
+          autoplay: !isStatic,
+          animationData: JSON.parse(JSON.stringify(asset.data)),
         });
+        if (isStatic && anim && typeof anim.goToAndStop === "function") {
+          anim.goToAndStop(0, true);
+        }
       } catch (_) {}
     } else if (asset.type === "webm") {
-      el.innerHTML = `<video src="${asset.url}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
+      if (isStatic) {
+        el.innerHTML = `<video src="${asset.url}#t=0.05" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:contain;pointer-events:none;"></video>`;
+      } else {
+        el.innerHTML = `<video src="${asset.url}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:contain;pointer-events:none;"></video>`;
+      }
     } else if (asset.type === "img") {
       el.innerHTML = `<img src="${asset.url}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:contain;" />`;
     }
@@ -173,10 +179,12 @@
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     $("snowCanvas").classList.toggle("visible", tabName === "newyear");
-    if (tabName === "giveaway") { loadGiveaways(); refreshHosterPfp(); }
-    if (tabName === "storage") loadStorage();
-    if (tabName === "all") { loadHistory(); loadAllNftHub(); }
-    if (tabName === "newyear") startSnow();
+    requestAnimationFrame(() => {
+      if (tabName === "giveaway") { loadGiveaways(); refreshHosterPfp(); }
+      if (tabName === "storage") loadStorage();
+      if (tabName === "all") { loadHistory(); loadAllNftHub(); }
+      if (tabName === "newyear") startSnow();
+    });
   }
   document.querySelectorAll(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 
@@ -724,8 +732,12 @@
   async function loadGiveaways() {
     const { data } = await api("/api/giveaways");
     const host = $("giveawayList");
-    if (!data.ok || !data.giveaways.length) { host.innerHTML = `<div class="card glass small-note">No active giveaways yet.</div>`; return; }
-    const isOwner = state.me && state.me.is_owner;
+    if (!host) return;
+    if (!data.ok || !data.giveaways.length) {
+      host.innerHTML = `<div class="card glass small-note">No active giveaways yet.</div>`;
+      return;
+    }
+    const isOwner = Boolean(state.me && state.me.is_owner);
     const _fmtLeft = (endIso) => {
       if (!endIso) return "";
       const diff = new Date(endIso.endsWith("Z") ? endIso : endIso + "Z").getTime() - Date.now();
@@ -739,7 +751,8 @@
     host.innerHTML = data.giveaways.map((g) => {
       const hostLbl = g.host_label || `Giveaway hosted by @${String(g.hosted_by || g.creator_username || "user").replace(/^@/, "")}`;
       const joinedCls = g.user_joined ? "gw-join-btn joined-green" : "primary gw-join-btn";
-      const joinTxt = g.user_joined ? "I'm in ✓" : "Participate";
+      const joinTxt = g.user_joined ? "I'm in ✓" : "Take Part";
+      const canOwnerPick = isOwner && Boolean(g.is_owner_gw);
       return `
       <div class="card glass">
         <div class="row-between" style="margin-bottom:4px;">
@@ -747,32 +760,85 @@
           <span class="${g.status==="active"?"badge-verified":"badge-pending"}" ${g.end_time ? `data-gw-end="${g.end_time}"` : ""}>${g.status==="active" && g.end_time ? _fmtLeft(g.end_time) : g.status}</span>
         </div>
         <div class="small-note" style="color:#7cb9ff;font-weight:600;margin-bottom:6px;">${hostLbl}</div>
-        <div class="small-note" style="margin-bottom:10px;">Live Entries: <strong>${g.entries}</strong> • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
-        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn ${joinedCls}" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">${joinTxt}</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : (isOwner ? `<button class="glass-btn full" onclick="window.__rerollGw(${g.id})">Reroll Winner</button>` : "")}
+        <div class="small-note" style="margin-bottom:10px;">Live Entries: <strong>${g.entries}</strong> • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${!g.is_owner_gw ? `• <span style="color:#9ecbff;">100% Random Draw</span>` : ""} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
+        ${g.status==="active"
+          ? `<div style="display:flex;gap:8px;"><button class="glass-btn ${joinedCls}" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">${joinTxt}</button>${canOwnerPick ? `<button class="glass-btn" onclick="window.__openOwnerPickModal(${g.id})">Pick Winner</button>` : ""}</div>`
+          : (canOwnerPick ? `<button class="glass-btn full" onclick="window.__openOwnerPickModal(${g.id})">Reroll / Pick Winner</button>` : "")}
       </div>`;
     }).join("");
   }
 
-  window.__openJoinGw = (id, encoded) => {
-    state.activeJoinGwId = id;
-    const chats = JSON.parse(decodeURIComponent(encoded));
-    state.gwJoinChats = chats;
-    state.gwTappedChats = new Set();
-    const verifyBtn = $("gwCheckVerifyBtn");
-    if (verifyBtn) {
-      verifyBtn.textContent = `Check & Get Ticket (0/${chats.length})`;
-      verifyBtn.style.background = "";
+  // Keep live countdown & entry counts refreshed every 60 seconds
+  setInterval(() => {
+    const gwTab = $("tab-giveaway");
+    if (gwTab && gwTab.classList.contains("active")) {
+      loadGiveaways();
     }
-    $("gwJoinChecklist").innerHTML = chats.map((c) => {
-      const safe = c.replace(/'/g, "");
-      const link = c.startsWith("-") ? "#" : `https://t.me/${c.replace("@","")}`;
+  }, 60000);
+
+  function _renderGwChecks(checks, isFetching = false) {
+    const host = $("gwJoinChecklist");
+    if (!host) return;
+    host.innerHTML = checks.map((ck) => {
+      const c = ck.chat;
+      const safe = String(c).replace(/'/g, "");
+      const link = String(c).startsWith("-") ? "#" : `https://t.me/${String(c).replace(/^@/, "")}`;
+      let cls = "gw-req-btn missing";
+      let txt = "Join & Retry";
+      if (isFetching) {
+        cls = "gw-req-btn fetching";
+        txt = "Fetching...";
+      } else if (ck.joined) {
+        cls = "gw-req-btn joined";
+        txt = "✓ Joined";
+      }
       return `
         <div class="row-between card glass" style="margin:0;padding:10px 12px;cursor:pointer;" onclick="window.__tapJoinGroup('${safe}', '${link}')">
-          <span style="color:#fff;font-weight:600;">${c}</span>
-          <span data-check-chat="${c}" class="badge-pending">Tap to join</span>
+          <span style="color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c}</span>
+          <button type="button" data-check-chat="${c}" class="${cls}">${txt}</button>
         </div>`;
     }).join("");
+  }
+
+  async function _fetchGwMembership(gwId) {
+    const verifyBtn = $("gwCheckVerifyBtn");
+    if (verifyBtn) {
+      verifyBtn.textContent = "Fetching membership...";
+      verifyBtn.style.background = "rgba(255, 59, 92, 0.28)";
+    }
+    const baseChecks = (state.gwJoinChats || []).map((c) => ({ chat: c, joined: false }));
+    _renderGwChecks(baseChecks, true);
+    const { data } = await api(`/api/giveaways/${gwId}/check`);
+    if (data && Array.isArray(data.checks)) {
+      _renderGwChecks(data.checks, false);
+      const joinedCnt = data.checks.filter((x) => x.joined).length;
+      const total = data.checks.length;
+      if (verifyBtn) {
+        if (data.all_joined) {
+          verifyBtn.textContent = "✓ All Joined — Tap to Enter!";
+          verifyBtn.style.background = "rgba(56, 229, 155, 0.34)";
+        } else {
+          verifyBtn.textContent = `Re-check & Take Part (${joinedCnt}/${total})`;
+          verifyBtn.style.background = "rgba(255, 59, 92, 0.32)";
+        }
+      }
+      return data;
+    }
+    _renderGwChecks(baseChecks, false);
+    if (verifyBtn) {
+      verifyBtn.textContent = "Re-check & Take Part";
+      verifyBtn.style.background = "rgba(255, 59, 92, 0.32)";
+    }
+    return null;
+  }
+
+  window.__openJoinGw = (id, encoded) => {
+    state.activeJoinGwId = id;
+    const chats = JSON.parse(decodeURIComponent(encoded || "%5B%5D"));
+    state.gwJoinChats = chats;
     openModal("gwJoinModal");
+    // Immediately fetch live status showing red "Fetching..." buttons
+    _fetchGwMembership(id);
   };
 
   window.__tapJoinGroup = (chat, link) => {
@@ -780,45 +846,103 @@
       if (tg && tg.openTelegramLink && link.startsWith("https://t.me/")) tg.openTelegramLink(link);
       else window.open(link, "_blank");
     }
-    if (!state.gwTappedChats) state.gwTappedChats = new Set();
-    state.gwTappedChats.add(chat);
-    const badge = document.querySelector(`[data-check-chat="${chat}"]`);
-    if (badge) {
-      badge.className = "badge-verified";
-      badge.textContent = "✓ Joined";
-    }
-    const total = (state.gwJoinChats || []).length;
-    const done = state.gwTappedChats.size;
-    const verifyBtn = $("gwCheckVerifyBtn");
-    if (verifyBtn) {
-      verifyBtn.textContent = done >= total ? "✓ All Joined — Tap to Enter!" : `Check & Get Ticket (${done}/${total})`;
-      if (done >= total) {
-        verifyBtn.style.background = "rgba(56, 229, 155, 0.34)";
-      }
-    }
-    if (done >= total && total > 0) {
-      showToast("All groups ticked! Tap Enter to confirm your ticket.", 3200);
-    } else {
-      showToast(`${done}/${total} ticked — tap the next group!`);
-    }
+    // Re-fetch membership shortly after user taps to join
+    setTimeout(() => {
+      if (state.activeJoinGwId) _fetchGwMembership(state.activeJoinGwId);
+    }, 1800);
   };
 
   $("gwCheckVerifyBtn").addEventListener("click", async () => {
     if (!state.activeJoinGwId) return;
-    const { data } = await api(`/api/giveaways/${state.activeJoinGwId}/participate`, { method: "POST" });
-    if (data.checks) {
-      data.checks.forEach((ck) => {
-        const badge = document.querySelector(`[data-check-chat="${ck.chat}"]`);
-        if (badge) { badge.className = ck.joined ? "badge-verified" : "badge-pending"; badge.textContent = ck.joined ? "✓ Joined" : "Not joined"; }
-      });
+    const verifyBtn = $("gwCheckVerifyBtn");
+    if (verifyBtn) {
+      verifyBtn.textContent = "Fetching...";
+      verifyBtn.style.background = "rgba(255, 59, 92, 0.28)";
     }
-    if (data.ok) { showToast(`Ticket granted! ${data.bonus_hint}`); closeModal("gwJoinModal"); loadGiveaways(); }
-    else {
-      const msg = data.error || "Join all groups first";
+    _renderGwChecks((state.gwJoinChats || []).map((c) => ({ chat: c, joined: false })), true);
+    const { data } = await api(`/api/giveaways/${state.activeJoinGwId}/participate`, { method: "POST" });
+    if (data && Array.isArray(data.checks)) {
+      _renderGwChecks(data.checks, false);
+    }
+    if (data && data.ok) {
+      showToast(`Ticket granted! ${data.bonus_hint || ""}`);
+      closeModal("gwJoinModal");
+      loadGiveaways();
+    } else {
+      if (verifyBtn) {
+        verifyBtn.textContent = "Re-check & Take Part";
+        verifyBtn.style.background = "rgba(255, 59, 92, 0.34)";
+      }
+      const msg = (data && data.error) || "Join all red channels first, then tap Take Part again.";
       showToast(msg, 3500);
       if (tg && tg.showAlert) { try { tg.showAlert(msg); } catch (_) {} }
     }
   });
+
+  // Owner-only optional winner picker modal (for owner's own GW only; others are 100% random)
+  window.__openOwnerPickModal = async (gwId) => {
+    let modal = document.getElementById("ownerGwPickModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "ownerGwPickModal";
+      modal.className = "modal-backdrop";
+      modal.innerHTML = `
+        <div class="modal-sheet glass-strong">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div class="cat-title" style="font-size:16px;">Pick Winner (Owner GW)</div>
+            <button type="button" class="glass-btn" style="padding:5px 10px;" onclick="document.getElementById('ownerGwPickModal').classList.remove('open')">✕</button>
+          </div>
+          <p class="small-note" style="margin-bottom:10px;">Random draw is the default. Optionally select a participant below for your own giveaway.</p>
+          <button id="ownerGwRandomBtn" type="button" class="glass-btn primary full" style="margin-bottom:12px;">🎲 Pick Random Winner</button>
+          <div id="ownerGwEntriesHost" style="display:flex;flex-direction:column;gap:7px;max-height:260px;overflow-y:auto;"></div>
+        </div>`;
+      modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+      document.body.appendChild(modal);
+    }
+    const entriesHost = document.getElementById("ownerGwEntriesHost");
+    const randomBtn = document.getElementById("ownerGwRandomBtn");
+    entriesHost.innerHTML = `<div class="small-note">Loading participants...</div>`;
+    modal.classList.add("open");
+
+    randomBtn.onclick = async () => {
+      const { data } = await api(`/api/giveaways/${gwId}/pick-winner`, { method: "POST", body: JSON.stringify({}) });
+      if (data.ok) {
+        showToast(`Winner(s): ${(data.winners || []).join(", ")}`, 4000);
+        modal.classList.remove("open");
+        loadGiveaways();
+      } else {
+        showToast(data.error || "Failed to pick winner");
+      }
+    };
+
+    const { data } = await api(`/api/giveaways/${gwId}/entries`);
+    if (!data.ok || !data.entries || !data.entries.length) {
+      entriesHost.innerHTML = `<div class="small-note">${data.error || "No participants yet."}</div>`;
+      return;
+    }
+    entriesHost.innerHTML = data.entries.map((e) => {
+      const label = e.username ? `@${String(e.username).replace(/^@/, "")}` : `ID ${e.user_id}`;
+      return `
+        <div class="row-between card glass" style="margin:0;padding:8px 10px;">
+          <span style="font-size:13px;font-weight:600;color:#fff;">${label} <span class="small-note">(${e.tickets || 1} tkt)</span></span>
+          <button type="button" class="glass-btn" style="padding:5px 10px;font-size:11.5px;" onclick="window.__manualPickGw(${gwId}, ${Number(e.user_id)})">Select</button>
+        </div>`;
+    }).join("");
+  };
+
+  window.__manualPickGw = async (gwId, userId) => {
+    const { data } = await api(`/api/giveaways/${gwId}/pick-winner`, {
+      method: "POST",
+      body: JSON.stringify({ manual_user_id: userId }),
+    });
+    if (data.ok) {
+      showToast(`Selected winner: ${(data.winners || []).join(", ")}`, 4000);
+      document.getElementById("ownerGwPickModal")?.classList.remove("open");
+      loadGiveaways();
+    } else {
+      showToast(data.error || "Selection failed");
+    }
+  };
 
   window.__pickGw = async (id) => {
     const { data } = await api(`/api/giveaways/${id}/pick-winner`, { method: "POST", body: "{}" });
@@ -1025,7 +1149,7 @@
   loadMe();
   loadPrices();
   handleStartParam();
-  setInterval(() => { if (!document.hidden) loadPrices(); }, 60000);
+  setInterval(loadPrices, 5000);
 })();
 
 /* === Paidsgame v4: Dynamic Filters, Paginated Fragment, Live Rent, Buy Confirm, About Us & History, Emoji Hydration === */
@@ -1064,7 +1188,7 @@
   }
 
   function gramEmojiHtml() {
-    return `<svg class="card-diamond-svg" viewBox="0 0 24 24" fill="#5cb8ff" aria-hidden="true"><path d="M12 2L3 9l9 13 9-13-9-7zm0 3.2L17.4 9H6.6L12 5.2z"/></svg>`;
+    return `<span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>`;
   }
 
   function matchesFilter(item, flt) {
@@ -1578,7 +1702,7 @@
             ${imgHtml}
             <div class="nft-scroll-meta">
               <span class="nft-scroll-title">${title}</span>
-              <span class="nft-scroll-price">${Number(price.toFixed(2))} <svg class="card-diamond-svg" viewBox="0 0 24 24" fill="#5cb8ff" aria-hidden="true"><path d="M12 2L3 9l9 13 9-13-9-7zm0 3.2L17.4 9H6.6L12 5.2z"/></svg></span>
+              <span class="nft-scroll-price">${Number(price.toFixed(2))} <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span></span>
             </div>
             <div class="card-actions">
               <button class="glass-btn primary" data-v4-buy="${payload}" type="button">Buy</button>
@@ -1595,7 +1719,7 @@
     if (!el) return;
     el.innerHTML = NFT_TYPES.map(([name, eid]) => {
       const icon = eid
-        ? `<span class="tg-emoji-box nft-type-emoji" data-tg-emoji="${eid}" style="pointer-events:none;"></span>`
+        ? `<span class="tg-emoji-box nft-type-emoji" data-tg-emoji="${eid}" data-emoji-static="1" style="pointer-events:none;"></span>`
         : `<span class="nft-type-emoji">✨</span>`;
       const safe = name.replace(/"/g, "&quot;");
       return `<button class="nft-type-chip ${selectedType === name ? "active" : ""}" data-nft-type="${safe}" type="button">${icon}<span>${name}</span></button>`;
@@ -1671,11 +1795,7 @@
       if (clr) clr.style.display = "none";
       loadBuyGiftsFiltered();
     });
-    let _giftSearchT = null;
-    document.getElementById("giftSearchInput")?.addEventListener("input", () => {
-      clearTimeout(_giftSearchT);
-      _giftSearchT = setTimeout(loadBuyGiftsFiltered, 300);
-    });
+    document.getElementById("giftSearchInput")?.addEventListener("input", loadBuyGiftsFiltered);
 
     setupBannerAutoSwipe();
     setupGiftModes();
@@ -1918,7 +2038,7 @@
 
     menu.innerHTML = NFT_TYPES_V6.map(([name, eid]) => {
       const iconHtml = eid
-        ? `<span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="${eid}" style="pointer-events:none;flex:0 0 20px;"></span>`
+        ? `<span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="${eid}" data-emoji-static="1" style="pointer-events:none;flex:0 0 20px;"></span>`
         : `<span style="width:20px;text-align:center;">✨</span>`;
       const safe = name.replace(/"/g, "&quot;");
       return `<button class="gf-type-row" type="button" data-v6-type="${safe}" data-v6-eid="${eid}">${iconHtml}<span>${name}</span></button>`;
