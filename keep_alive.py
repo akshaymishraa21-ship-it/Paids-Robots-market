@@ -1,4 +1,5 @@
 import base64
+import html
 import json
 import os
 import random
@@ -2002,22 +2003,82 @@ def api_newyear_post():
         return jsonify({"ok": False, "error": "Write a message first"}), 400
     uid = int(user["id"])
     uname = user.get("username") or user.get("first_name") or ""
-    cost = NEWYEAR_ANON_POST_COST_GRAM
-    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -cost)
-    if not ok:
-        return jsonify({"ok": False, "error": f"Insufficient balance. Need {cost:.0f} gram, have {new_bal:.4f} gram."}), 400
+    is_demo = get_setting("demo_mode", "0") == "1"
+    if is_demo:
+        charged_cost = 0.0
+        new_bal = get_gram_balance(uid)
+    else:
+        charged_cost = float(NEWYEAR_ANON_POST_COST_GRAM)
+        ok, new_bal = atomic_adjust_gram_balance(uid, uname, -charged_cost)
+        if not ok:
+            return jsonify({"ok": False, "error": f"Insufficient balance. Need {charged_cost:.0f} gram, have {new_bal:.4f} gram."}), 400
+
+    post_html = (
+        f"{html.escape(description)}\n\n"
+        f'Posted via @Paidsgame <tg-emoji emoji-id="6102741983191639376">✨</tg-emoji> mini app\n'
+        f'Cost 10 Gram <tg-emoji emoji-id="6147719683874236057">💎</tg-emoji>'
+    )
+    target_channels = ["@Joiwi", "@Paidsmarkets"]
+    posted_channels = []
+    photo_bytes = None
+    photo_ext = "jpg"
+    if photo_data and "base64," in photo_data:
+        try:
+            header, b64_part = photo_data.split("base64,", 1)
+            if "png" in header.lower():
+                photo_ext = "png"
+            elif "webp" in header.lower():
+                photo_ext = "webp"
+            photo_bytes = base64.b64decode(b64_part)
+        except Exception:
+            photo_bytes = None
+
+    if BOT_TOKEN:
+        for ch in target_channels:
+            try:
+                if photo_bytes:
+                    resp = requests.post(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+                        data={"chat_id": ch, "caption": post_html, "parse_mode": "HTML"},
+                        files={"photo": (f"post.{photo_ext}", photo_bytes)},
+                        timeout=12,
+                    )
+                else:
+                    resp = requests.post(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                        data={"chat_id": ch, "text": post_html, "parse_mode": "HTML", "disable_web_page_preview": "true"},
+                        timeout=12,
+                    )
+                if resp.ok and (resp.json() or {}).get("ok"):
+                    posted_channels.append(ch)
+            except Exception:
+                pass
+
+    status_label = "posted" if posted_channels else "queued"
+    targets_str = ", ".join(target_channels)
     conn, cursor = get_db()
     cursor.execute(
         "INSERT INTO newyear_posts (user_id, description, photo_data, cost_gram, target_channel, status, created_at) "
-        "VALUES (?, ?, ?, ?, '@Joiwi', 'queued', ?)",
-        (uid, description, photo_data, cost, datetime.utcnow().isoformat()),
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (uid, description, photo_data, charged_cost, targets_str, status_label, datetime.utcnow().isoformat()),
     )
     post_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    log_history(uid, uname, "posted", "Anonymous New Year post -> @Joiwi", f"{cost:.0f} gram")
-    _log_to_paidhat(f"🎄 <b>New Year Anonymous Post</b>\nUser: @{uname.lstrip('@') or uid}\nCost: <b>{cost:.0f} gram</b>")
-    return jsonify({"ok": True, "post_id": post_id, "gram_balance": round(new_bal, 4), "cost_gram": cost})
+    cost_note = "FREE (Demo Mode)" if is_demo else f"{charged_cost:.0f} gram"
+    log_history(uid, uname, "posted", f"Anonymous post -> {targets_str}", cost_note)
+    _log_to_paidhat(
+        f"🎄 <b>Anonymous Post</b>\nUser: @{uname.lstrip('@') or uid}\n"
+        f"Channels: {', '.join(posted_channels) or 'pending'}\nCost: <b>{cost_note}</b>"
+    )
+    return jsonify({
+        "ok": True,
+        "post_id": post_id,
+        "gram_balance": round(new_bal, 4),
+        "cost_gram": charged_cost,
+        "posted_channels": posted_channels,
+        "is_demo": is_demo,
+    })
 
 
 def run():
