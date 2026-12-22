@@ -616,6 +616,8 @@ async def parse_nft_gift_link(link: str):
     clean_link = (link or "").strip()
     if not clean_link:
         return None
+    if not clean_link.startswith(("http://", "https://")):
+        clean_link = "https://" + clean_link.lstrip("/")
     try:
         async with aiohttp.ClientSession(headers=BROWSER_HEADERS) as session:
             async with session.get(clean_link, timeout=15) as resp:
@@ -662,8 +664,16 @@ async def parse_nft_gift_link(link: str):
                 img_url = cand
                 break
 
+    # Derive readable collection/type name (e.g., PetSnake-31220 -> Pet Snake)
+    slug_part = clean_link.rstrip("/").split("/")[-1].split("?")[0]
+    slug_base = re.sub(r"-\d+$", "", slug_part)
+    spaced_col = re.sub(r"(?<!^)(?=[A-Z])", " ", slug_base).strip()
+    col_from_title = re.sub(r"\s*#\d+$", "", full_name).strip()
+    collection_name = col_from_title if col_from_title and col_from_title != "NFT Gift" else (spaced_col or "Telegram Gift")
+
     details = {
-        "name": full_name[:100] or "NFT Gift",
+        "name": full_name[:100] or f"{collection_name} #{number}".strip(),
+        "collection": collection_name[:60],
         "number": number,
         "model": "Unknown",
         "color": "Unknown",
