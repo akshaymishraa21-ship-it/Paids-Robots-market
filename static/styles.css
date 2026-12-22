@@ -4,8 +4,9 @@
   --bg-bottom-a: #092b6b;
   --bg-bottom-b: #0c3b8c;
 
+  /* Ultra-transparent iOS Liquid Glass */
   --glass-bg: rgba(12, 24, 52, 0.28);
-  --glass-bg-strong: rgba(6, 16, 38, 0.78);
+  --glass-bg-strong: rgba(6, 16, 38, 0.68);
   --glass-border: rgba(255, 255, 255, 0.16);
   --glass-specular: rgba(255, 255, 255, 0.34);
 
@@ -29,21 +30,17 @@
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
 html, body {
-  height: auto;
-  min-height: 100%;
-  min-height: 100dvh;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   color: var(--text-primary);
   background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 44%, var(--bg-bottom-a) 78%, var(--bg-bottom-b) 100%);
   overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
   -webkit-font-smoothing: antialiased;
 }
 
 .glass {
   position: relative;
+  background: var(--glass-bg);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: rgba(15, 24, 42, 0.88);
@@ -51,8 +48,8 @@ html, body {
   box-shadow: inset 0 1px 0 0 var(--glass-specular), 0 8px 26px rgba(0, 0, 0, 0.28);
 }
 
-.glass-strong, .top-bar.glass, .bottom-nav.glass {
-  background: rgba(13, 21, 38, 0.90);
+.glass-strong {
+  background: var(--glass-bg-strong);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -75,7 +72,7 @@ html, body {
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.14s ease, opacity 0.14s ease, background 0.18s ease;
+  transition: transform 0.14s ease, background 0.16s ease;
   text-decoration: none;
 }
 
@@ -123,6 +120,7 @@ html, body {
   width: 82px;
   height: 82px;
   flex-shrink: 0;
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.65));
 }
 .splash-reveal {
   max-width: 0;
@@ -135,6 +133,7 @@ html, body {
 .splash-wordmark { font-size: 30px; font-weight: 800; letter-spacing: -0.025em; color: #ffffff; }
 .splash-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 
+/* 3 Big Animated Custom Emojis sitting side by side like 3 friends */
 .splash-friends {
   display: flex;
   align-items: center;
@@ -153,48 +152,21 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
 }
 .friend-emoji.mid { width: 114px; height: 114px; transform: translateY(-8px); }
-.splash-friends.owner-two-rows { flex-direction: column; gap: 6px; }
-.splash-friends .friend-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.splash-friends.owner-two-rows .friend-emoji { width: 82px; height: 82px; }
-.splash-friends.owner-two-rows .friend-emoji.mid { width: 96px; height: 96px; transform: translateY(-6px); }
 
 .splash-skip { margin-top: 28px; padding: 8px 18px; font-size: 12px; }
 
 /* Inline custom emoji helper */
 .tg-emoji-box { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
-.tg-emoji-nav { width: 22px; height: 22px; }
-.tg-emoji-xs { width: 16px; height: 16px; }
 .tg-emoji-sm { width: 22px; height: 22px; }
 .tg-emoji-md { width: 34px; height: 34px; }
 .tg-emoji-lg { width: 58px; height: 58px; }
 
-/* Static diamond SVG inside dense NFT grids (zero Lottie lag) */
-.card-diamond-svg {
-  width: 14px;
-  height: 14px;
-  display: inline-block;
-  flex-shrink: 0;
-  vertical-align: middle;
-}
-
 /* App Shell */
-.app-shell {
-  max-width: 480px;
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 12px 102px;
-}
-.tab-panel {
-  display: none;
-  height: auto;
-  overflow: visible;
-  touch-action: pan-y;
-  transition: opacity 0.18s ease;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-  animation: fadeUp 0.22s ease;
-}
+.app-shell { max-width: 480px; margin: 0 auto; padding: 12px 12px 102px; }
+.tab-panel { display: none; animation: fadeUp 0.22s ease; }
 .tab-panel.active { display: block; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 
@@ -219,25 +191,20 @@ html, body {
   background: rgba(76, 157, 255, 0.28); border-color: rgba(155, 210, 255, 0.52);
 }
 
-.topbar-pm-svg {
-  width: 34px;
-  height: 30px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
+/* Rain Stars Strip */
 .rain-strip {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 12px; border-radius: var(--radius-pill); margin-bottom: 12px;
   font-size: 12.5px;
 }
 
+/* Owner Controls Strip */
 .owner-bar { display: none; gap: 8px; margin-bottom: 12px; }
 .owner-bar.visible { display: flex; }
 .owner-bar .glass-btn { flex: 1; padding: 8px 10px; font-size: 11.5px; }
 
 /* Banners */
-.banner-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.banner-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: none; }
 .banner-track::-webkit-scrollbar { display: none; }
 .banner-card { flex: 0 0 84%; scroll-snap-align: start; border-radius: var(--radius-lg); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; text-decoration: none; color: #fff; }
 .banner-card h3 { font-size: 14.5px; font-weight: 700; }
@@ -250,7 +217,7 @@ html, body {
 
 /* Catalog Grid */
 .catalog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.cat-card { border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; contain: layout style; }
+.cat-card { border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; }
 .cat-card:active { transform: scale(0.97); }
 .cat-card.wide { grid-column: span 2; flex-direction: row; align-items: center; justify-content: space-between; }
 .cat-icon { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(76, 157, 255, 0.14); border: 1px solid rgba(164, 210, 255, 0.28); }
@@ -258,12 +225,13 @@ html, body {
 .cat-sub { font-size: 11.5px; color: var(--text-secondary); }
 .cat-price { font-size: 12px; font-weight: 600; color: var(--accent-bright); }
 
-/* NFT Grids */
+/* NFT 2-Column Curved Grid */
 .nft-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.nft-card { border-radius: 20px; overflow: hidden; padding: 10px; display: flex; flex-direction: column; gap: 7px; contain: layout style; }
+.nft-card { border-radius: 20px; overflow: hidden; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
 .nft-img-wrap { width: 100%; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, 0.05); display: flex; align-items: center; justify-content: center; }
 .nft-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
 
+/* Storage Empty State */
 .storage-empty { text-align: center; padding: 36px 20px; position: relative; overflow: hidden; }
 .plane-watermark { opacity: 0.09; margin: 0 auto 12px; display: block; }
 
@@ -288,17 +256,9 @@ html, body {
 
 /* Bottom Nav */
 .bottom-nav {
-  position: fixed;
-  left: 50% !important;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  transform: translateX(-50%) !important;
-  width: min(460px, calc(100vw - 20px));
-  z-index: 500;
-  padding: 7px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-  border-radius: var(--radius-pill);
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
+  position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: min(460px, calc(100vw - 20px)); z-index: 500; padding: 7px 8px;
+  border-radius: var(--radius-pill); display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
 }
 .nav-item {
   border: none; background: transparent; color: var(--text-muted); border-radius: var(--radius-pill);
@@ -306,29 +266,20 @@ html, body {
 }
 .nav-item.active { background: rgba(255, 255, 255, 0.12); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); }
 
-/* Modals (no heavy backdrop blur stall) */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  background: rgba(0, 4, 14, 0.80);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  display: none;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 14px;
-}
+/* Modals */
+.modal-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(0, 4, 14, 0.68); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); display: none; align-items: flex-end; justify-content: center; padding: 14px; }
 .modal-backdrop.open { display: flex; }
-.modal-backdrop:not(.open) { pointer-events: none !important; visibility: hidden !important; }
-.modal-sheet { width: min(460px, 100%); max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 26px; padding: 18px 16px 22px; }
+.modal-sheet { width: min(460px, 100%); max-height: 88vh; overflow-y: auto; border-radius: 26px; padding: 18px 16px 22px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .modal-close { width: 34px; height: 34px; border-radius: 50%; padding: 0; }
 
+/* Under Construction Overlay */
 .maint-overlay { position: fixed; inset: 0; z-index: 9000; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; background: linear-gradient(180deg, #000000 0%, #05132e 55%, #092b6b 100%); }
 .maint-overlay.visible { display: flex; }
 
 .coin-stage { position: relative; height: 70px; overflow: hidden; border-radius: var(--radius-md); background: rgba(0, 8, 26, 0.35); border: 1px solid rgba(255, 255, 255, 0.12); display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.falling-coin { position: absolute; top: -28px; animation: coinDrop 2.4s linear infinite; }
+@keyframes coinDrop { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
 
 #snowCanvas { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
 #snowCanvas.visible { display: block; }
@@ -343,74 +294,455 @@ html, body {
 .badge-verified { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--accent-ok); background: rgba(56, 229, 155, 0.12); border: 1px solid rgba(56, 229, 155, 0.35); padding: 3px 8px; border-radius: var(--radius-pill); }
 .badge-pending { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--accent-warn); background: rgba(255, 184, 77, 0.12); border: 1px solid rgba(255, 184, 77, 0.35); padding: 3px 8px; border-radius: var(--radius-pill); }
 
-#tc-widget-root, tc-root, body > div[data-tc-wallets-modal-container], [data-tc-modal], [data-tc-wallets-modal-container] { z-index: 99999 !important; }
 
-#nftMarketModal { padding: 0; align-items: stretch; }
-#nftMarketModal .modal-sheet { width: 100%; max-width: 100%; height: 100vh; max-height: 100vh; border-radius: 0; padding: 16px 14px 40px; }
-
-/* Responsive iPad / Desktop */
-@media (min-width: 700px) {
-  .app-shell { max-width: 920px; padding: max(22px, env(safe-area-inset-top)) 28px 118px; }
-  .top-bar { padding: 12px 16px; gap: 14px; margin-bottom: 14px; }
-  .user-square { width: 48px; height: 48px; border-radius: 14px; }
-  .balance-pill { padding: 10px 18px; }
-  .balance-value { font-size: 17px; }
-  .plus-circle-btn { width: 48px; height: 48px; }
-  .rain-strip { padding: 11px 18px; font-size: 14px; margin-bottom: 14px; }
-  .banner-card { flex: 0 0 46%; padding: 18px 20px; }
-  .banner-card h3 { font-size: 16px; }
-  .section-head h2 { font-size: 19px; }
-  .catalog-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  .cat-card { padding: 18px; gap: 9px; }
-  .cat-card.wide { grid-column: span 3; }
-  .nft-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
-  .card { padding: 20px; margin-bottom: 16px; }
-  .bottom-nav { width: min(640px, calc(100vw - 48px)); padding: 9px 12px; bottom: max(18px, env(safe-area-inset-bottom)); }
-  .nav-item { font-size: 11.5px; padding: 10px 8px; }
-  .modal-backdrop { align-items: center; padding: 24px; }
-  .modal-sheet { width: min(560px, 92vw); max-height: 86vh; padding: 22px 22px 26px; }
-  #nftMarketModal .modal-sheet { width: min(1040px, 100vw); margin: 0 auto; padding: 24px 28px 48px; }
+/* Fix: keep TON Connect modal ABOVE Mini App without breaking position: fixed */
+#tc-widget-root,
+tc-root,
+[data-tc-modal],
+[data-tc-wallets-modal-container] {
+  z-index: 99999 !important;
 }
 
+/* Full-page NFT Gifts Market */
+#nftMarketModal {
+  padding: 0;
+  align-items: stretch;
+}
+#nftMarketModal .modal-sheet {
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
+  padding: 16px 14px 40px;
+}
+
+/* Owner Splash 2-Row Emoji Layout */
+.splash-friends.owner-two-rows {
+  flex-direction: column;
+  gap: 6px;
+}
+.splash-friends .friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.splash-friends.owner-two-rows .friend-emoji {
+  width: 82px;
+  height: 82px;
+}
+.splash-friends.owner-two-rows .friend-emoji.mid {
+  width: 96px;
+  height: 96px;
+  transform: translateY(-6px);
+}
+
+/* Stronger TON Connect Modal z-index inside Telegram WebView */
+body > div[data-tc-wallets-modal-container],
+tc-root,
+#tc-widget-root,
+[data-tc-modal] {
+  z-index: 99999 !important;
+}
+
+/* iPad & Big Screen Responsive Layout */
+html, body {
+  min-height: 100dvh;
+}
+.app-shell {
+  min-height: 100dvh;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+@media (min-width: 700px) {
+  .app-shell {
+    max-width: 920px;
+    padding: max(22px, env(safe-area-inset-top)) 28px 118px;
+  }
+  .top-bar {
+    padding: 12px 16px;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .user-square {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+  .balance-pill {
+    padding: 10px 18px;
+  }
+  .balance-value {
+    font-size: 17px;
+  }
+  .plus-circle-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .rain-strip {
+    padding: 11px 18px;
+    font-size: 14px;
+    margin-bottom: 14px;
+  }
+  .banner-card {
+    flex: 0 0 46%;
+    padding: 18px 20px;
+  }
+  .banner-card h3 {
+    font-size: 16px;
+  }
+  .section-head h2 {
+    font-size: 19px;
+  }
+  .catalog-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .cat-card {
+    padding: 18px;
+    gap: 9px;
+  }
+  .cat-card.wide {
+    grid-column: span 3;
+  }
+  .nft-grid {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .bottom-nav {
+    width: min(640px, calc(100vw - 48px));
+    padding: 9px 12px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .nav-item {
+    font-size: 11.5px;
+    padding: 10px 8px;
+  }
+  .modal-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .modal-sheet {
+    width: min(560px, 92vw);
+    max-height: 86vh;
+    padding: 22px 22px 26px;
+  }
+  #nftMarketModal .modal-sheet {
+    width: min(1040px, 100vw);
+    margin: 0 auto;
+    padding: 24px 28px 48px;
+  }
+}
+
+
+
+/* Gram diamond icon stays completely flat and static on tap/hover/active */
 .balance-pill .tg-emoji-box,
+.balance-pill .tg-emoji-box:hover,
+.balance-pill .tg-emoji-box:active {
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+/* === v3 Updates: Flat Diamond, Horizontal NFT Scroll, Ticket Pill & Spin Modal === */
 .gram-diamond,
+.gram-diamond:hover,
+.gram-diamond:active,
+.gram-diamond:focus,
 [data-tg-emoji="5256103955196321628"],
-[data-tg-emoji="5310175153911541848"] {
+[data-tg-emoji="5256103955196321628"]:hover,
+[data-tg-emoji="5256103955196321628"]:active,
+[data-tg-emoji="5310175153911541848"],
+[data-tg-emoji="5310175153911541848"]:hover,
+[data-tg-emoji="5310175153911541848"]:active {
   transform: none !important;
   transition: none !important;
   animation: none !important;
   box-shadow: none !important;
+  perspective: none !important;
   pointer-events: none !important;
 }
 
-.top-right-pills { display: inline-flex; align-items: center; gap: 6px; }
-.ticket-pill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; }
-.history-btn { padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 999px; }
+.top-right-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
-.nft-scroll-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 18px; contain: layout style; }
-.nft-scroll-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
-.nft-scroll-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.nft-scroll-title { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nft-scroll-price { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 800; color: var(--accent-bright); flex-shrink: 0; }
-.card-actions { display: flex; flex-direction: column; gap: 6px; }
-.card-actions .glass-btn { padding: 7px 10px; font-size: 11.5px; width: 100%; }
-.game-btn { background: rgba(92, 184, 255, 0.16); border-color: rgba(133, 194, 255, 0.42); }
-.spin-box { display: flex; flex-direction: column; gap: 10px; text-align: center; }
-.spin-box input[type="range"] { width: 100%; accent-color: #5cb8ff; }
+.ticket-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
 
-.community-links { display: flex; gap: 8px; flex-wrap: wrap; }
-.community-links .glass-btn { flex: 1 1 130px; text-align: center; text-decoration: none; }
+.history-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+}
 
+.nft-scroll-line {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 8px 2px 14px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nft-scroll-line::-webkit-scrollbar {
+  height: 4px;
+}
+
+.nft-scroll-line::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+.nft-scroll-card {
+  flex: 0 0 182px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+}
+
+.nft-scroll-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nft-scroll-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.nft-scroll-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nft-scroll-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-actions .glass-btn {
+  padding: 7px 10px;
+  font-size: 11.5px;
+  width: 100%;
+}
+
+.game-btn {
+  background: rgba(92, 184, 255, 0.16);
+  border-color: rgba(133, 194, 255, 0.42);
+}
+
+.spin-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.spin-box input[type="range"] {
+  width: 100%;
+  accent-color: #5cb8ff;
+}
+
+.community-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.community-links .glass-btn {
+  flex: 1 1 130px;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* === v5: Gift Tab, 3 Mode Pills, Big NFT Type Emojis, Earn Grams Fullscreen & Storage Bar Rule === */
+body.on-storage .top-bar {
+  display: none !important;
+}
+
+.gift-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gift-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.gift-mode-btn.active {
+  background: rgba(76, 157, 255, 0.28);
+  border-color: rgba(155, 210, 255, 0.62);
+  color: #fff;
+}
+
+.nft-type-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 2px 12px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nft-type-chip {
+  flex: 0 0 auto;
+  min-width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.nft-type-chip.active {
+  background: rgba(76, 157, 255, 0.34);
+  border-color: rgba(155, 210, 255, 0.72);
+}
+
+.nft-type-emoji {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.earn-fullscreen {
+  width: 100%;
+  height: 100%;
+  max-width: 560px;
+  max-height: 100vh;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 22px;
+}
+
+.earn-big-emoji {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 72px;
+}
+
+/* === iOS Smooth Finishing & v6 Upgrades === */
+html, body {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+.glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(15, 24, 42, 0.88);
+}
+.glass-strong, .top-bar.glass, .bottom-nav.glass {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  background: rgba(13, 21, 38, 0.90);
+}
+.tab-panel {
+  height: auto;
+  overflow: visible;
+  touch-action: pan-y;
+  transition: opacity 0.18s ease;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+.bottom-nav {
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.glass-btn {
+  transition: transform 0.14s ease, opacity 0.14s ease, background 0.18s ease;
+}
+.glass-btn:active {
+  transform: scale(0.96);
+}
+.tg-emoji-nav { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.tg-emoji-xs { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Keep top bar visible on ALL tabs EXCEPT Storage */
 body.on-storage .top-bar { display: none !important; }
 #tab-storage { padding-top: 22px; }
 
-.gift-mode-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-.gift-mode-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--glass-border); background: rgba(15, 24, 42, 0.88); color: var(--text-secondary); font-size: 11px; font-weight: 700; text-align: center; cursor: pointer; }
-.gift-mode-btn.active { background: rgba(76, 157, 255, 0.28); border-color: rgba(155, 210, 255, 0.62); color: #fff; }
-
-.earn-fullscreen { width: 100%; height: 100%; max-width: 560px; max-height: 100vh; border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; padding: 28px 22px; }
-.earn-big-emoji { width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; font-size: 72px; }
-
+/* Stylish Founder Intro (top-left slide from left) */
 .founder-intro {
   position: fixed;
   top: calc(10px + env(safe-area-inset-top, 0px));
@@ -421,62 +753,377 @@ body.on-storage .top-bar { display: none !important; }
   font-size: 13.5px;
   letter-spacing: 0.4px;
   color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 2px 10px rgba(92, 184, 255, 0.45);
   pointer-events: none;
   opacity: 0;
   transform: translate3d(-48px, 0, 0);
   transition: transform 0.85s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s ease;
 }
-.founder-intro span { background: linear-gradient(90deg, #7cb9ff, #ffffff, #7cb9ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; }
-.founder-intro.show { opacity: 1; transform: translate3d(0, 0, 0); }
-.founder-intro.fade-out { opacity: 0; transform: translate3d(-16px, 0, 0); }
-
-.gw-dur-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.mini-lbl { display: block; font-size: 10.5px; color: rgba(255, 255, 255, 0.65); margin-bottom: 3px; }
-.gw-join-btn.joined-green { background: linear-gradient(135deg, #1ea866, #138a52) !important; border-color: rgba(56, 229, 155, 0.55) !important; color: #fff !important; }
-
-.gift-filter-bar { display: flex; align-items: center; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 2px 2px 8px; scrollbar-width: none; position: relative; z-index: 20; }
-.gift-filter-bar::-webkit-scrollbar { display: none; }
-.gf-item { flex: 0 0 112px; padding: 8px 10px !important; font-size: 12px !important; border-radius: 12px !important; }
-.gf-dropdown-wrap { position: relative; flex: 0 0 auto; }
-.gf-drop-btn { display: inline-flex; align-items: center; gap: 5px; padding: 8px 11px !important; font-size: 12px !important; border-radius: 12px !important; white-space: nowrap; }
-.gf-dropdown-menu { display: none; position: fixed; top: 152px; left: 14px; width: 228px; max-height: 310px; overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 16px; padding: 6px; z-index: 99999 !important; background: rgba(14, 22, 38, 0.97) !important; border: 1px solid rgba(255, 255, 255, 0.18) !important; box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6); }
-.gf-dropdown-menu.open { display: flex; flex-direction: column; gap: 3px; }
-.gf-type-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; border: none; background: transparent; color: #fff; font-size: 12.5px; text-align: left; cursor: pointer; }
-.gf-type-row:active, .gf-type-row.active { background: rgba(92, 184, 255, 0.22); }
-
-.nft-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
-.nft-grid-3 .nft-scroll-card {
-  width: 100% !important; min-width: 0 !important; max-width: none !important;
-  padding: 7px !important; border-radius: 14px !important;
-  display: flex; flex-direction: column; justify-content: space-between;
-  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
-  background: rgba(18, 28, 48, 0.94) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  content-visibility: auto; contain-intrinsic-size: 110px 180px; contain: layout style;
+.founder-intro span {
+  background: linear-gradient(90deg, #7cb9ff, #ffffff, #7cb9ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
 }
-.nft-grid-3 .nft-scroll-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; }
-.nft-grid-3 .nft-scroll-title { font-size: 10.5px !important; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.nft-grid-3 .nft-scroll-price { font-size: 10.5px !important; }
-.nft-grid-3 .card-actions { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
-.nft-grid-3 .card-actions .glass-btn { padding: 5px 4px !important; font-size: 10px !important; border-radius: 9px !important; }
+.founder-intro.show {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.founder-intro.fade-out {
+  opacity: 0;
+  transform: translate3d(-16px, 0, 0);
+}
 
-.bg-swatch-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); flex-shrink: 0; display: inline-block; }
-.lang-flag-btn { width: 30px; height: 28px; padding: 0 !important; border-radius: 999px !important; display: inline-flex; align-items: center; justify-content: center; }
-.lang-popup-menu { width: 162px !important; max-height: 220px !important; z-index: 99999 !important; }
+/* Giveaway Days / Hours / Mins Row */
+.gw-dur-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mini-lbl {
+  display: block;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 3px;
+}
+.gw-join-btn.joined-green {
+  background: linear-gradient(135deg, #1ea866, #138a52) !important;
+  border-color: rgba(56, 229, 155, 0.55) !important;
+  color: #fff !important;
+}
 
-#storageList.storage-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; width: 100% !important; align-items: stretch !important; }
-#storageList.storage-grid .storage-empty { grid-column: 1 / -1 !important; }
-#storageList.storage-grid .storage-card, #storageList.storage-grid .card { margin: 0 !important; padding: 10px !important; border-radius: 20px !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; background: rgba(15, 24, 42, 0.94) !important; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; gap: 8px !important; min-width: 0 !important; overflow: hidden !important; contain: layout style; }
-#storageList.storage-grid .nft-img-wrap { width: 100% !important; aspect-ratio: 1 / 1 !important; border-radius: 14px !important; overflow: hidden !important; background: rgba(255, 255, 255, 0.05) !important; }
-#storageList.storage-grid img { width: 100% !important; height: 100% !important; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 14px; display: block; }
-.storage-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.storage-card-title { font-size: 13.5px; font-weight: 700; color: #ffffff; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.storage-card-meta { font-size: 11px; color: rgba(215, 228, 255, 0.72); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.storage-card-price { font-size: 12px; font-weight: 700; color: #5eb0ff; margin-top: 2px; }
-.storage-card-actions { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: auto; }
-.storage-card-actions .glass-btn { width: 100%; padding: 8px 10px !important; font-size: 12px !important; font-weight: 600 !important; border-radius: 12px !important; white-space: nowrap; justify-content: center; }
+/* Unified Horizontal Filter Bar across Buy / Rent / Fragment */
+.gift-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 8px;
+  scrollbar-width: none;
+  position: relative;
+  z-index: 20;
+}
+.gift-filter-bar::-webkit-scrollbar { display: none; }
+.gf-item {
+  flex: 0 0 112px;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  border-radius: 12px !important;
+}
+.gf-dropdown-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.gf-drop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px !important;
+  font-size: 12px !important;
+  border-radius: 12px !important;
+  white-space: nowrap;
+}
+.gf-dropdown-menu {
+  display: none;
+  position: fixed;
+  top: 152px;
+  left: 14px;
+  width: 228px;
+  max-height: 310px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 16px;
+  padding: 6px;
+  z-index: 980;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+}
+.gf-dropdown-menu.open {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gf-type-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.gf-type-row:active, .gf-type-row.active {
+  background: rgba(92, 184, 255, 0.22);
+}
 
-/* === Android System WebView: Disable ALL GPU-heavy blurs === */
+/* 3-Column Vertical NFT Grid (Gifts & Storage) */
+.nft-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+.nft-grid-3 .nft-scroll-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 7px !important;
+  border-radius: 14px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.nft-grid-3 .nft-scroll-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.nft-grid-3 .nft-scroll-title {
+  font-size: 10.5px !important;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.nft-grid-3 .nft-scroll-price {
+  font-size: 10.5px !important;
+}
+.nft-grid-3 .card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 5px;
+}
+.nft-grid-3 .card-actions .glass-btn {
+  padding: 5px 4px !important;
+  font-size: 10px !important;
+  border-radius: 9px !important;
+}
+.storage-grid {
+  margin-top: 6px;
+}
+
+.modal-backdrop:not(.open) {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Optional small PNG on right side of Gram balance */
+.gram-side-png {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+/* Background color swatch dot inside vertical Background dropdown */
+.bg-swatch-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+/* Sky-blue & white PM monogram on the far right of top bar */
+.topbar-pm-svg {
+  width: 34px;
+  height: 30px;
+  margin-left: auto;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 8px rgba(92, 184, 255, 0.35));
+}
+
+/* === v7: Silky 60fps Rent/Fragment Grid, Portal Dropdowns & Language Switcher === */
+.nft-grid-3 .nft-scroll-card {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgba(18, 28, 48, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  content-visibility: auto;
+  contain-intrinsic-size: 110px 180px;
+}
+.gf-dropdown-menu {
+  z-index: 99999 !important;
+  background: rgba(14, 22, 38, 0.97) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+.lang-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 16px;
+  margin-bottom: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lang-bar::-webkit-scrollbar { display: none; }
+.lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.lang-pill.active {
+  background: rgba(92, 184, 255, 0.25);
+  border-color: rgba(92, 184, 255, 0.7);
+  color: #fff;
+}
+
+.lang-flag-btn {
+  width: 30px;
+  height: 28px;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.lang-popup-menu {
+  width: 162px !important;
+  max-height: 220px !important;
+  z-index: 99999 !important;
+}
+
+/* === v9: Storage 2-Column Market Gift Grid === */
+#storageList.storage-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  width: 100% !important;
+  align-items: stretch !important;
+}
+#storageList.storage-grid .storage-empty {
+  grid-column: 1 / -1 !important;
+}
+#storageList.storage-grid .storage-card,
+#storageList.storage-grid .card {
+  margin: 0 !important;
+  padding: 10px !important;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(15, 24, 42, 0.92) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+#storageList.storage-grid .nft-img-wrap {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+#storageList.storage-grid img {
+  width: 100% !important;
+  height: 100% !important;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 14px;
+  display: block;
+}
+.storage-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.storage-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-card-meta {
+  font-size: 11px;
+  color: rgba(215, 228, 255, 0.72);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.storage-card-price {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5eb0ff;
+  margin-top: 2px;
+}
+.storage-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: auto;
+}
+.storage-card-actions .glass-btn {
+  width: 100%;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: 12px !important;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+
+/* === Performance Patch: Android & iOS Smooth 60fps === */
+.modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(0, 4, 14, 0.80) !important;
+}
+
+.friend-emoji,
+.splash-logo-svg,
+.topbar-pm-svg {
+  filter: none !important;
+}
+
+.nft-scroll-card,
+.nft-card,
+.storage-card,
+.cat-card {
+  contain: layout style;
+}
+
+.card-diamond-svg {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Disable GPU-heavy blur completely on Android System WebView */
 body.platform-android .glass,
 body.platform-android .glass-strong,
 body.platform-android .top-bar.glass,
