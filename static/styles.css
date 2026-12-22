@@ -705,14 +705,14 @@ html, body {
 .glass, .glass-strong {
   -webkit-backdrop-filter: blur(12px) saturate(150%);
   backdrop-filter: blur(12px) saturate(150%);
-  transform: translateZ(0);
-  will-change: transform;
 }
 .tab-panel {
   transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 .bottom-nav {
+  left: 50% !important;
+  transform: translateX(-50%) !important;
   padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 .glass-btn {
@@ -733,7 +733,7 @@ body.on-storage .top-bar { display: none !important; }
   position: fixed;
   top: calc(10px + env(safe-area-inset-top, 0px));
   left: 14px;
-  z-index: 950;
+  z-index: 12000;
   font-family: "Georgia", "Times New Roman", serif;
   font-style: italic;
   font-size: 13.5px;
@@ -894,4 +894,28 @@ body.on-storage .top-bar { display: none !important; }
 }
 .storage-grid {
   margin-top: 6px;
+}
+
+.modal-backdrop:not(.open) {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Optional small PNG on right side of Gram balance */
+.gram-side-png {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+/* Background color swatch dot inside vertical Background dropdown */
+.bg-swatch-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+  display: inline-block;
 }
