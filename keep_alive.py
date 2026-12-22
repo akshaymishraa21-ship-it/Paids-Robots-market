@@ -20,8 +20,12 @@ from config import (
 )
 from db import (
     _db_lock,
+    add_ticket,
     atomic_adjust_gram_balance,
+    calc_spin_cost,
     clear_all_demo_stars,
+    get_gram_balance,
+    get_tickets,
     get_db,
     get_setting,
     init_db,
@@ -175,7 +179,7 @@ def api_me():
     uname = user.get("username") or user.get("first_name") or ""
     conn, cursor = get_db()
     cursor.execute(
-        "SELECT gram_balance, rain_stars, demo_rain_stars, wallet_address FROM user_wallets WHERE user_id=?",
+        "SELECT gram_balance, rain_stars, demo_rain_stars, tickets, wallet_address FROM user_wallets WHERE user_id=?",
         (uid,),
     )
     row = cursor.fetchone()
@@ -196,6 +200,7 @@ def api_me():
             "gram_balance": round(float(row["gram_balance"]), 4) if row else 0.0,
             "rain_stars": round(rain_total, 2),
             "demo_rain_stars": round(float(row["demo_rain_stars"] or 0), 2) if row else 0.0,
+            "tickets": int(row["tickets"] or 0) if row and "tickets" in row.keys() else 0,
             "legacy_usd_balance": round(float(legacy_row["balance"]), 2) if legacy_row else 0.0,
             "wallet_address": row["wallet_address"] if row and row["wallet_address"] else "",
             "deposit_address": DEPOSIT_ADDRESS,
@@ -286,6 +291,112 @@ def api_topup_verify():
 
 
 
+
+@app.route("/api/topup/auto-verify", methods=["POST"])
+def api_topup_auto_verify():
+    """Automatically detects the user's confirmed incoming TON transfer on-chain without needing a manual tx hash."""
+    import time
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    data = request.get_json(silent=True) or {}
+    sender_wallet = (data.get("sender_wallet") or "").strip().lower()
+    try:
+        expected_amount = float(data.get("amount", 0))
+    except (TypeError, ValueError):
+        expected_amount = 0.0
+
+    deposit_addr = _resolve_ton_address(DEPOSIT_ADDRESS)
+    if not deposit_addr:
+        return jsonify({"ok": False, "error": "Deposit address not configured"}), 500
+
+    # Poll TonAPI briefly for the incoming transfer to show up on-chain
+    matched_tx = None
+    received_ton = 0.0
+    now_ts = int(time.time())
+    for attempt in range(5):
+        try:
+            r = requests.get(
+                f"https://tonapi.io/v2/blockchain/accounts/{deposit_addr}/transactions",
+                params={"limit": 15},
+                timeout=6,
+            )
+            if r.ok:
+                txs = r.json().get("transactions") or []
+                for tx in txs:
+                    tx_hash = (tx.get("hash") or "").strip()
+                    utime = int(tx.get("utime") or 0)
+                    if not tx_hash or (now_ts - utime) > 1800:
+                        continue
+                    in_msg = tx.get("in_msg") or {}
+                    val_nano = int(in_msg.get("value") or 0)
+                    if val_nano <= 0:
+                        continue
+                    src_addr = ((in_msg.get("source") or {}).get("address") or "").strip().lower()
+                    amt_ton = round(val_nano / 1e9, 6)
+                    # Check if sender matches (if provided) or amount closely matches
+                    sender_match = bool(sender_wallet and src_addr and (src_addr == sender_wallet or sender_wallet in src_addr))
+                    amount_match = expected_amount > 0 and abs(amt_ton - expected_amount) <= max(0.005, expected_amount * 0.02)
+                    if not (sender_match or amount_match):
+                        continue
+                    conn, cursor = get_db()
+                    cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (tx_hash,))
+                    already = cursor.fetchone()
+                    conn.close()
+                    if not already:
+                        matched_tx = tx_hash
+                        received_ton = amt_ton
+                        break
+            if matched_tx:
+                break
+        except Exception:
+            pass
+        if attempt < 4:
+            time.sleep(2.5)
+
+    if not matched_tx:
+        return jsonify({"ok": False, "pending": True, "error": "Payment still confirming on-chain. Wait 10s or tap Topup Balance."}), 202
+
+    # Credit actual received amount atomically with idempotency lock in processed_txs
+    prices = get_live_prices()
+    gram_amount = received_ton
+    try:
+        ton_usd = float(prices.get("ton_usd") or prices.get("gram_usd") or 1.0)
+        gram_usd = float(prices.get("gram_usd") or ton_usd or 1.0)
+        if gram_usd > 0 and ton_usd > 0:
+            gram_amount = round(received_ton * (ton_usd / gram_usd), 4)
+    except Exception:
+        gram_amount = round(received_ton, 4)
+
+    with _db_lock:
+        conn, cursor = get_db()
+        cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (matched_tx,))
+        if cursor.fetchone():
+            conn.close()
+            return jsonify({"ok": False, "error": "Transaction already credited"}), 400
+        cursor.execute(
+            "INSERT INTO processed_txs (tx_hash, user_id, sender_wallet, recipient, amount_ton, amount_gram, verified_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (matched_tx, uid, sender_wallet, DEPOSIT_ADDRESS, received_ton, gram_amount, datetime.utcnow().isoformat()),
+        )
+        cursor.execute(
+            "INSERT INTO user_wallets (user_id, username, gram_balance, rain_stars, demo_rain_stars, updated_at) "
+            "VALUES (?, ?, ?, 0.0, 0.0, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET gram_balance=ROUND(gram_balance + ?, 6), updated_at=excluded.updated_at",
+            (uid, uname, gram_amount, datetime.utcnow().isoformat(), gram_amount),
+        )
+        conn.commit()
+        cursor.execute("SELECT gram_balance FROM user_wallets WHERE user_id=?", (uid,))
+        new_bal = float(cursor.fetchone()["gram_balance"])
+        conn.close()
+
+    log_history(uid, uname, "deposited", "Auto-verified Gram topup", f"+{gram_amount} gram")
+    _log_to_paidhat(f"💰 <b>Auto Topup / Deposit</b>\nUser: @{uname.lstrip('@')}\nAmount: <b>+{gram_amount} gram</b> ({received_ton} TON)")
+    return jsonify({"ok": True, "tx_hash": matched_tx, "credited_gram": gram_amount, "gram_balance": round(new_bal, 4)})
+
+
 @app.route("/api/withdraw", methods=["POST"])
 def api_withdraw():
     user = _get_auth_user()
@@ -328,10 +439,13 @@ def api_withdraw():
     if BOT_TOKEN:
         try:
             markup = json.dumps({
-                "inline_keyboard": [[
-                    {"text": "✅ Confirm Sent", "callback_data": f"wd_confirm_{req_id}"},
-                    {"text": "❌ Reject", "callback_data": f"wd_reject_{req_id}"},
-                ]]
+                "inline_keyboard": [
+                    [{"text": "🔍 Check (Ask User)", "callback_data": f"wd_check_{req_id}"}],
+                    [
+                        {"text": "✅ Accept (Paid)", "callback_data": f"wd_confirm_{req_id}"},
+                        {"text": "❌ Reject", "callback_data": f"wd_reject_{req_id}"},
+                    ],
+                ]
             })
             requests.post(
                 f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -542,6 +656,7 @@ def api_create_order():
 
 
 # --- FRAGMENT GIFTS & MARKETAPP RENT (IN-APP PURCHASE / RENTAL FLOW) ---
+@app.route("/api/fragment", methods=["GET"])
 @app.route("/api/fragment/gifts", methods=["GET"])
 def api_fragment_gifts():
     q = (request.args.get("q") or "").strip().lower()
@@ -576,10 +691,28 @@ def api_fragment_buy():
     data = request.get_json(silent=True) or {}
     ext_id = (data.get("external_id") or "").strip()
     recipient = (data.get("recipient") or uname).strip()[:120]
-    conn, cursor = get_db()
-    cursor.execute("SELECT * FROM fragment_gifts WHERE external_id=? AND available=1", (ext_id,))
-    item = cursor.fetchone()
-    conn.close()
+    item = None
+    if ext_id:
+        conn, cursor = get_db()
+        cursor.execute("SELECT * FROM fragment_gifts WHERE external_id=? AND available=1", (ext_id,))
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            item = dict(row)
+    if not item:
+        title_in = (data.get("title") or "").strip()[:100]
+        try:
+            price_in = float(data.get("price_gram") or 0)
+        except (TypeError, ValueError):
+            price_in = 0.0
+        if title_in and price_in > 0:
+            item = {
+                "name": title_in,
+                "price_gram": price_in,
+                "price_ton": float(data.get("price_ton") or 0),
+                "source_url": str(data.get("url") or "https://fragment.com/gifts")[:300],
+            }
+            ext_id = ext_id or "direct"
     if not item:
         return jsonify({"ok": False, "error": "Fragment gift no longer available"}), 404
     price_gram = round(float(item["price_gram"] or 0), 4)
@@ -592,7 +725,7 @@ def api_fragment_buy():
     conn, cursor = get_db()
     cursor.execute(
         "INSERT INTO market_orders (user_id, username, category, item_title, quantity, unit_price_gram, total_gram, recipient, delivery_details, status, created_at) "
-        "VALUES (?, ?, 'fragment_gift', ?, 1, ?, ?, ?, ?, 'processing', ?)",
+        "VALUES (?, ?, 'fragment_gift', ?, 1, ?, ?, ?, ?, 'pending', ?)",
         (uid, uname, item["name"], price_gram, price_gram, recipient, f"external_id={ext_id}", datetime.utcnow().isoformat()),
     )
     order_id = cursor.lastrowid
@@ -609,8 +742,8 @@ def api_fragment_buy():
         try:
             markup = json.dumps({
                 "inline_keyboard": [[
-                    {"text": "✅ Mark Completed", "callback_data": f"ord_done_{order_id}"},
-                    {"text": "❌ Failed (Refund)", "callback_data": f"ord_refund_{order_id}"},
+                    {"text": "✅ Mark Sent", "callback_data": f"ord_done_{order_id}"},
+                    {"text": "❌ Refund", "callback_data": f"ord_refund_{order_id}"},
                 ]]
             })
             requests.post(
@@ -632,9 +765,77 @@ def api_fragment_buy():
             )
         except Exception:
             pass
-    return jsonify({"ok": True, "order_id": order_id, "status": "processing", "gram_balance": round(new_bal, 4)})
+    return jsonify({"ok": True, "order_id": order_id, "status": "pending", "new_balance": round(new_bal, 4), "gram_balance": round(new_bal, 4)})
 
 
+@app.route("/api/spin/play", methods=["POST"])
+def api_spin_play():
+    user = _get_auth_user()
+    data = request.get_json(silent=True) or {}
+    if not user:
+        fallback_uid = data.get("user_id")
+        if fallback_uid and not REQUIRE_INIT_DATA:
+            user = {"id": int(fallback_uid), "username": data.get("username", ""), "first_name": ""}
+        else:
+            return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    title = str(data.get("title") or "NFT Gift")[:100]
+    try:
+        nft_price = float(data.get("price_gram", 0))
+        chance_pct = float(data.get("chance_pct", 0))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Invalid spin parameters"}), 400
+    if nft_price <= 0:
+        return jsonify({"ok": False, "error": "Invalid NFT price"}), 400
+    if chance_pct < 0.1 or chance_pct > 90:
+        return jsonify({"ok": False, "error": "Chance must be between 0.1% and 90%."}), 400
+
+    cost = calc_spin_cost(nft_price, chance_pct)
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -cost)
+    if not ok:
+        return jsonify({"ok": False, "error": f"Insufficient balance ({new_bal:g} available, need {cost:g})."}), 400
+
+    won = random.uniform(0, 100) <= chance_pct
+    if won:
+        log_history(uid, uname, "SPIN_WIN", f"Won {title} ({chance_pct:.1f}%)", f"-{cost:g}")
+        _log_to_paidhat(f"🎉 <b>Spin WIN!</b>\nUser: @{uname.lstrip('@')}\nPrize: <b>{title}</b> ({chance_pct:.1f}%)\nPaid: <b>{cost:g}</b>")
+        if BOT_TOKEN:
+            try:
+                requests.post(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                    data={
+                        "chat_id": OWNER_ID,
+                        "text": f"🎉 <b>Spin WIN Alert</b>\nUser: @{uname.lstrip('@')} (<code>{uid}</code>)\nPrize: <b>{title}</b>\nChance: {chance_pct:.1f}% | Cost: {cost:g}",
+                        "parse_mode": "HTML",
+                    },
+                    timeout=5,
+                )
+            except Exception:
+                pass
+        return jsonify({
+            "ok": True,
+            "won": True,
+            "message": f"🎉 You won {title}! It will arrive in your account soon.",
+            "new_balance": round(new_bal, 4),
+            "gram_balance": round(new_bal, 4),
+            "tickets": get_tickets(uid),
+        })
+    else:
+        tickets = add_ticket(uid, uname, 1)
+        log_history(uid, uname, "SPIN_LOSE", f"{title} (+1 Ticket)", f"-{cost:g}")
+        return jsonify({
+            "ok": True,
+            "won": False,
+            "message": "Better luck next time! You received 1 Paidsgame Ticket.",
+            "new_balance": round(new_bal, 4),
+            "gram_balance": round(new_bal, 4),
+            "tickets": tickets,
+            "ticket_emoji_id": "5406595657878220722",
+        })
+
+
+@app.route("/api/rent", methods=["GET"])
 @app.route("/api/rent/listings", methods=["GET"])
 def api_rent_listings():
     q = (request.args.get("q") or "").strip().lower()
@@ -694,8 +895,8 @@ def api_rent_order():
         try:
             markup = json.dumps({
                 "inline_keyboard": [[
-                    {"text": "✅ Mark Completed", "callback_data": f"ord_done_{order_id}"},
-                    {"text": "❌ Failed (Refund)", "callback_data": f"ord_refund_{order_id}"},
+                    {"text": "✅ Mark Sent", "callback_data": f"ord_done_{order_id}"},
+                    {"text": "❌ Refund", "callback_data": f"ord_refund_{order_id}"},
                 ]]
             })
             requests.post(
