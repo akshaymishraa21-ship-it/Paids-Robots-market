@@ -1810,7 +1810,8 @@ async def main():
     async def _sync_external_markets():
         await asyncio.to_thread(sync_fragment_gifts_cache)
         await asyncio.to_thread(sync_marketapp_rent_cache)
-    scheduler.add_job(_sync_external_markets, "interval", minutes=4)
+    scheduler.add_job(_sync_external_markets, "interval", minutes=5)
+    asyncio.create_task(_sync_external_markets())
     scheduler.add_job(daily_announcement, "cron", hour=12, minute=0)
     scheduler.add_job(send_winner_announcement, "cron", day_of_week="sun", hour=12, minute=0)
     scheduler.start()
