@@ -498,12 +498,12 @@ def sync_fragment_gifts_cache(max_items: int = 500) -> dict:
 
 
 def _extract_rent_image(row: dict) -> str:
-    """Extracts image URL from top-level, nested metadata/nft/gift, or previews[] in MarketApp rent rows."""
-    for k in ("image_url", "image", "preview_url", "preview", "photo_url", "photo", "thumbnail", "icon"):
+    """Extracts image URL from top-level, nested metadata/nft/gift, previews[], or Fragment CDN slug fallback."""
+    for k in ("image_url", "image", "preview_url", "preview", "photo_url", "photo", "thumbnail", "icon", "content_url", "image_preview"):
         v = row.get(k)
         if isinstance(v, str) and v.startswith("http"):
             return v
-    for parent_k in ("metadata", "nft", "gift", "item"):
+    for parent_k in ("metadata", "nft", "gift", "item", "attributes_info"):
         p = row.get(parent_k)
         if isinstance(p, dict):
             nested = _extract_rent_image(p)
@@ -514,6 +514,14 @@ def _extract_rent_image(row: dict) -> str:
         for pv in reversed(previews):
             if isinstance(pv, dict) and isinstance(pv.get("url"), str) and pv["url"].startswith("http"):
                 return pv["url"]
+    # Fallback: derive Fragment gift CDN preview from slug/name like "PetSnake-31220" or "Pet Snake #31220"
+    name_raw = str(row.get("slug") or row.get("name") or row.get("title") or "")
+    m = re.search(r"([A-Za-z][A-Za-z0-9' -]+?)\s*(?:#|-)\s*(\d+)", name_raw)
+    if m:
+        col_slug = re.sub(r"[^a-z0-9]", "", m.group(1).lower())
+        num = m.group(2)
+        if col_slug and num:
+            return f"https://nft.fragment.com/gift/{col_slug}-{num}.medium.jpg"
     return ""
 
 
