@@ -356,6 +356,8 @@ def init_db():
                 external_id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 collection TEXT DEFAULT 'Paidsgame Rent',
+                model TEXT DEFAULT '',
+                background TEXT DEFAULT '',
                 image_url TEXT DEFAULT '',
                 price_per_day_ton REAL NOT NULL DEFAULT 0.0,
                 price_per_day_gram REAL NOT NULL DEFAULT 0.0,
@@ -405,6 +407,8 @@ def init_db():
             "ALTER TABLE miniapp_giveaways ADD COLUMN description TEXT DEFAULT ''",
             "ALTER TABLE miniapp_giveaways ADD COLUMN message_data TEXT DEFAULT '{}'",
             "ALTER TABLE airdrops ADD COLUMN message_id BIGINT",
+            "ALTER TABLE rent_nfts ADD COLUMN model TEXT DEFAULT ''",
+            "ALTER TABLE rent_nfts ADD COLUMN background TEXT DEFAULT ''",
         )
         for alter in alters:
             try:
