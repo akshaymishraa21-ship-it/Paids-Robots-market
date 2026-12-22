@@ -63,7 +63,7 @@
     <!-- TAB 1: MARKET -->
     <section id="tab-market" class="tab-panel active">
       <header class="top-bar glass">
-        <button id="openHistoryTopBtn" class="glass-btn history-btn" type="button">History</button>
+        <div id="userAvatarBox" class="user-square">P</div>
         <div class="top-right-pills">
           <button id="ticketPillBtn" class="glass-btn ticket-pill" type="button" aria-label="Paidsgame Tickets">
             <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5406595657878220722" style="pointer-events:none;"></span>
@@ -71,7 +71,7 @@
           </button>
           <div class="balance-pill" id="gramMenuBtn" style="cursor:pointer;">
             <span id="gramBalanceVal" class="balance-value">0</span>
-            <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;"></span>
+            <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>
           </div>
           <button id="openDepositBtn" class="glass-btn plus-circle-btn" type="button" aria-label="Deposit Gram">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -131,11 +131,11 @@
           <div id="pricePremiumHint" class="cat-price">Loading...</div>
         </div>
 
-        <div class="cat-card glass" id="openNftMarketBtn">
-          <div class="cat-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#38e59b" stroke-width="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/></svg></div>
-          <div class="cat-title">NFT Gifts</div>
-          <div class="cat-sub">Browse &amp; buy gifts</div>
-          <div class="cat-price">Open Market</div>
+        <div class="cat-card glass" id="openAboutHistoryBtn">
+          <div class="cat-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#38e59b" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <div class="cat-title">About Us &amp; History</div>
+          <div class="cat-sub">Info, links &amp; all activity</div>
+          <div class="cat-price">View</div>
         </div>
 
         <div class="cat-card glass" data-order-category="username">
@@ -202,30 +202,25 @@
       <div id="giveawayList"></div>
     </section>
 
-    <!-- TAB 3: ALL (NFT Gift Shop -> Fragment Gifts -> Paidsgame Rent -> About Us) -->
+    <!-- TAB 3: ALL (Clean: Filters -> NFT Gift Shop -> Fragment Gifts -> Paidsgame Rent) -->
     <section id="tab-all" class="tab-panel">
-      <div class="section-head">
-        <h2>NFT Gift Shop</h2>
-        <button id="openFullNftFromAllBtn" class="glass-btn" style="padding:5px 11px;font-size:11px;" type="button">View All</button>
-      </div>
+      <div id="dynamicFilterScroll" class="nft-scroll-line" style="padding:4px 2px 10px;"></div>
+
+      <div class="section-head"><h2>NFT Gift Shop</h2></div>
       <div id="shop-scroll" class="nft-scroll-line"></div>
 
-      <div class="section-head"><h2>Fragment Gifts</h2></div>
-      <div id="fragment-scroll" class="nft-scroll-line"></div>
-
-      <div class="section-head"><h2>Paidsgame Rent</h2></div>
-      <div id="rent-scroll" class="nft-scroll-line"></div>
-
-      <div class="card glass" style="margin-top:10px;">
-        <div class="cat-title" style="margin-bottom:6px;">About Us</div>
-        <p class="small-note" style="margin-bottom:10px;">Paidsgame — powered by @Paidsmarkets. Verified NFT gift shop, Fragment gifts &amp; rentals.</p>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <a class="glass-btn full" href="https://t.me/Paidsmarkets" target="_blank" rel="noopener">@Paidsmarkets — Official Hub</a>
-          <a class="glass-btn full" href="https://t.me/Joiwi" target="_blank" rel="noopener">@Joiwi — Community &amp; Ads</a>
-          <a class="glass-btn full" href="https://t.me/Itspaids" target="_blank" rel="noopener">@Itspaids — Info &amp; Guides</a>
-          <a class="glass-btn full" href="https://t.me/paidsbank" target="_blank" rel="noopener">@paidsbank — Upcoming Vault</a>
-        </div>
+      <div class="section-head">
+        <h2>Fragment Gifts</h2>
+        <span id="fragTotalBadge" class="small-note"></span>
       </div>
+      <div id="fragment-scroll" class="nft-scroll-line"></div>
+      <button id="fragLoadMoreBtn" class="glass-btn full" type="button" style="display:none;margin-bottom:10px;">Load More Fragment Gifts</button>
+
+      <div class="section-head">
+        <h2>Paidsgame Rent</h2>
+        <span id="rentTotalBadge" class="small-note"></span>
+      </div>
+      <div id="rent-scroll" class="nft-scroll-line"></div>
     </section>
 
     <!-- TAB 4: NEW YEAR -->
@@ -350,7 +345,7 @@
         <div id="orderDynamicFields"></div>
         <div class="form-group">
           <label class="form-label">Recipient (@user profile only)</label>
-          <input id="orderRecipientInput" class="glass-input" type="text" placeholder="@username" />
+          <div style="display:flex;gap:8px;align-items:center;"><input id="orderRecipientInput" class="glass-input" type="text" placeholder="@username" style="flex:1;" /><button id="buyForSelfBtn" class="glass-btn" type="button" style="white-space:nowrap;font-size:11.5px;padding:8px 10px;">Buy for Yourself</button></div>
           <div id="orderRecipientStatus" class="status-msg"></div>
         </div>
         <div class="form-group">
@@ -466,14 +461,40 @@
   </div>
 
 
-  <!-- History Modal (opened from top-left History button) -->
-  <div id="historyModal" class="modal-backdrop">
+  <!-- About Us & History Modal (opened from Market -> About Us & History) -->
+  <div id="aboutHistoryModal" class="modal-backdrop">
     <div class="modal-sheet glass-strong">
       <div class="modal-head">
-        <h3>Activity History</h3>
-        <button class="glass-btn modal-close" data-close-modal="historyModal" type="button">×</button>
+        <h3>About Us &amp; History</h3>
+        <button class="glass-btn modal-close" data-close-modal="aboutHistoryModal" type="button">×</button>
       </div>
-      <div id="historyList" style="display:flex;flex-direction:column;gap:8px;max-height:65vh;overflow-y:auto;"></div>
+      <div class="card glass" style="margin-bottom:12px;">
+        <div class="cat-title" style="margin-bottom:6px;">About Us</div>
+        <p class="small-note" style="margin-bottom:10px;">Paidsgame — powered by @Paidsmarkets. Verified NFT gift shop, Fragment gifts &amp; rentals.</p>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <a class="glass-btn full" href="https://t.me/Paidsmarkets" target="_blank" rel="noopener">@Paidsmarkets — Official Hub</a>
+          <a class="glass-btn full" href="https://t.me/Joiwi" target="_blank" rel="noopener">@Joiwi — Community &amp; Ads</a>
+          <a class="glass-btn full" href="https://t.me/Itspaids" target="_blank" rel="noopener">@Itspaids — Info &amp; Guides</a>
+          <a class="glass-btn full" href="https://t.me/paidsbank" target="_blank" rel="noopener">@paidsbank — Upcoming Vault</a>
+        </div>
+      </div>
+      <div class="section-head" style="margin-top:6px;"><h2>Live Activity History</h2></div>
+      <div id="historyList" style="display:flex;flex-direction:column;gap:8px;max-height:48vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- In-App Buy / Rent Confirmation Modal -->
+  <div id="buyConfirmModal" class="modal-backdrop">
+    <div class="modal-sheet glass-strong" style="text-align:center;">
+      <div class="modal-head">
+        <h3 id="buyConfirmTitle">Confirm Purchase</h3>
+        <button class="glass-btn modal-close" data-close-modal="buyConfirmModal" type="button">×</button>
+      </div>
+      <p id="buyConfirmText" class="small-note" style="margin-bottom:14px;">Are you sure you want to buy this gift?</p>
+      <div style="display:flex;gap:10px;">
+        <button id="buyConfirmYesBtn" class="glass-btn primary" style="flex:1;" type="button">Yes, Buy</button>
+        <button id="buyConfirmNoBtn" class="glass-btn" style="flex:1;" data-close-modal="buyConfirmModal" type="button">No</button>
+      </div>
     </div>
   </div>
 
@@ -488,7 +509,7 @@
       <input type="range" id="spinChanceSlider" min="0.1" max="90" step="0.1" value="1" />
       <p class="small-note" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
         Cost: <strong id="spinCostLabel">0.05</strong>
-        <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;"></span>
+        <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>
       </p>
       <button id="spinPlayBtn" class="glass-btn primary full" type="button">Spin to Win</button>
       <button class="glass-btn full" data-close-modal="spinModal" type="button">Cancel</button>
