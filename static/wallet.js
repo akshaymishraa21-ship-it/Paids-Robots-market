@@ -338,32 +338,40 @@
       });
       setStatus("Payment sent! Auto-confirming your topup...", "status-warn");
       toast("Payment sent! Crediting balance automatically...");
-      try {
-        const tg = tgWebApp();
-        const headers = { "Content-Type": "application/json" };
-        if (tg && tg.initData) headers["X-Telegram-Init-Data"] = tg.initData;
-        const resp = await fetch("/api/topup/auto-verify", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            amount: amt,
-            sender_wallet: state.connectedAddress || "",
-            boc: (txResult && txResult.boc) ? txResult.boc : "",
-          }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (data && data.ok) {
-          const balEl = $("gramBalanceVal");
-          if (balEl) balEl.textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
-          setStatus(`Topup credited: +${data.credited_gram} gram!`, "status-ok");
-          toast(`+${data.credited_gram} gram added to your balance!`);
-        } else {
-          setStatus(data.error || "Still confirming on-chain — will update shortly.", "status-warn");
-          toast("Still confirming on-chain. Wait a moment!");
+      const verifyOnce = async (triesLeft) => {
+        try {
+          const tg = tgWebApp();
+          const headers = { "Content-Type": "application/json" };
+          if (tg && tg.initData) headers["X-Telegram-Init-Data"] = tg.initData;
+          const resp = await fetch("/api/topup/auto-verify", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              amount: amt,
+              sender_wallet: state.connectedAddress || "",
+              boc: (txResult && txResult.boc) ? txResult.boc : "",
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (data && data.ok) {
+            const balEl = $("gramBalanceVal");
+            if (balEl) balEl.textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
+            setStatus(`Topup credited: +${data.credited_gram}!`, "status-ok");
+            toast(`+${data.credited_gram} added to your balance!`);
+            return;
+          }
+          if (data && data.pending && triesLeft > 0) {
+            setStatus(`Confirming on-chain... (${triesLeft} checks left)`, "status-warn");
+            setTimeout(() => verifyOnce(triesLeft - 1), 8000);
+            return;
+          }
+          setStatus(data.error || "Still confirming on-chain — will update on next open.", "status-warn");
+        } catch (_) {
+          if (triesLeft > 0) setTimeout(() => verifyOnce(triesLeft - 1), 8000);
+          else setStatus("Sent! Auto-check timed out—paste tx hash below if needed.", "status-warn");
         }
-      } catch (_) {
-        setStatus("Sent! Auto-check timed out—paste tx hash below if needed.", "status-warn");
-      }
+      };
+      await verifyOnce(6);
     } catch (err) {
       const msg = err?.message || "Transaction cancelled";
       setStatus(msg, "status-err");
