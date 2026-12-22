@@ -228,7 +228,7 @@
     if (!tx_hash) return showToast("Paste confirmed tx hash");
     const { data } = await api("/api/topup/verify", { method: "POST", body: JSON.stringify({ tx_hash, amount, sender_wallet: (window.PaidsWallet ? window.PaidsWallet.getConnectedAddress() : state.connectedWallet) }) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
       $("depositTxHashInput").value = "";
       showToast(`Verified +${data.credited_gram} gram`);
       closeModal("depositModal");
@@ -256,7 +256,7 @@
     if (!wallet_address) return showToast("Enter your TON wallet address");
     const { data } = await api("/api/withdraw", { method: "POST", body: JSON.stringify({ amount, wallet_address }) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
       $("withdrawAmountInput").value = "";
       closeModal("withdrawModal");
       showToast(data.message || "Withdraw request sent!", 3600);
@@ -354,7 +354,7 @@
 
     const { data } = await api("/api/orders", { method: "POST", body: JSON.stringify(payload) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
       $("orderFormBody").style.display = "none";
       $("orderSuccessBody").style.display = "block";
       $("orderSuccessEmoji").innerHTML = "";
@@ -499,7 +499,7 @@
     if (!confirm(`Are you sure you want to buy "${title}" for ${price} gram?`)) return;
     const { data } = await api(`/api/nft-market/${id}/buy`, { method: "POST" });
     if (data.ok) {
-      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
       showToast(`Bought ${data.item_title}! Added to Inventory.`);
       loadNftMarket();
     } else showToast(data.error || "Purchase failed");
@@ -769,7 +769,7 @@
     if (!description) return showToast("Write your message first");
     const { data } = await api("/api/newyear-post", { method: "POST", body: JSON.stringify({ description, photo_data: state.nyPhotoData }) });
     if (data.ok) {
-      $("gramBalanceVal").textContent = `${Number(data.gram_balance).toFixed(1)} gram`;
+      $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance).toFixed(2))}`;
       $("nyDesc").value = ""; $("nyPhotoFile").value = ""; state.nyPhotoData = "";
       showToast("Posted anonymously to @Joiwi!");
     } else showToast(data.error || "Failed");
@@ -910,4 +910,242 @@
   loadPrices();
   handleStartParam();
   setInterval(loadPrices, 5000);
+})();
+
+
+/* === Paidsgame v3: History Top-Left, Tickets, Horizontal NFT Scroll & Spin Modal === */
+(function () {
+  const tg = () => window.Telegram && window.Telegram.WebApp;
+  const alertMsg = (msg) => {
+    try { if (tg()?.showAlert) return tg().showAlert(msg); } catch (_) {}
+    alert(msg);
+  };
+  const authHeaders = () => {
+    const h = { "Content-Type": "application/json" };
+    const initData = tg()?.initData || "";
+    if (initData) h["X-Telegram-Init-Data"] = initData;
+    return h;
+  };
+  let currentSpinItem = null;
+
+  function gramEmojiHtml() {
+    return `<span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;">💎</span>`;
+  }
+
+  function renderScrollCard(item, sourceType) {
+    const safeId = String(item.external_id || item.id || Math.random()).replace(/[^a-zA-Z0-9_-]/g, "");
+    const title = item.name || item.title || "NFT Gift";
+    const img = item.image_url || item.preview_image || item.image || "";
+    const price = Number(
+      sourceType === "rent"
+        ? (item.price_per_day_gram || item.price_gram || 0)
+        : (item.price_gram || item.listing_price_gram || 0)
+    );
+    const url = item.source_url || item.gift_url || item.url || "https://fragment.com/gifts";
+    const actionLabel = sourceType === "rent" ? "Rent" : "Buy";
+    const payload = JSON.stringify({
+      source: sourceType,
+      id: item.external_id || item.id || safeId,
+      title,
+      price_gram: price,
+      url,
+      image: img,
+    }).replace(/"/g, "&quot;");
+    const fallbackImg = img ? `<img src="${img}" alt="${title}" loading="lazy" />` : `<div style="width:100%;aspect-ratio:1/1;border-radius:12px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:32px;">🎁</div>`;
+    return `
+      <div class="nft-scroll-card glass">
+        ${fallbackImg}
+        <div class="nft-scroll-meta">
+          <span class="nft-scroll-title">${title}</span>
+          <span class="nft-scroll-price">${Number(price.toFixed(2))} ${gramEmojiHtml()}</span>
+        </div>
+        <div class="card-actions">
+          <button class="glass-btn primary" data-v3-buy="${payload}" id="v3-buy-${sourceType}-${safeId}" type="button">${actionLabel}</button>
+          <button class="glass-btn game-btn" data-v3-spin="${payload}" type="button">Try Game to Win</button>
+        </div>
+      </div>`;
+  }
+
+  async function loadAllHorizontalSections() {
+    const shopEl = document.getElementById("shop-scroll");
+    const fragEl = document.getElementById("fragment-scroll");
+    const rentEl = document.getElementById("rent-scroll");
+    if (shopEl) {
+      try {
+        const r = await fetch("/api/nft-market", { headers: authHeaders() });
+        const d = await r.json();
+        const list = d.items || [];
+        shopEl.innerHTML = list.length
+          ? list.map((it) => renderScrollCard(it, "shop")).join("")
+          : `<div class="small-note" style="padding:10px;">No shop NFTs listed yet.</div>`;
+      } catch (_) {}
+    }
+    if (fragEl) {
+      try {
+        const r = await fetch("/api/fragment", { headers: authHeaders() });
+        const d = await r.json();
+        const list = d.items || [];
+        fragEl.innerHTML = list.length
+          ? list.map((it) => renderScrollCard(it, "fragment")).join("")
+          : `<div class="small-note" style="padding:10px;">Fragment gifts syncing...</div>`;
+      } catch (_) {}
+    }
+    if (rentEl) {
+      try {
+        const r = await fetch("/api/rent", { headers: authHeaders() });
+        const d = await r.json();
+        const list = d.items || [];
+        rentEl.innerHTML = list.length
+          ? list.map((it) => renderScrollCard(it, "rent")).join("")
+          : `<div class="small-note" style="padding:10px;">No rental NFTs available right now.</div>`;
+      } catch (_) {}
+    }
+    wireScrollCardButtons();
+  }
+
+  function wireScrollCardButtons() {
+    document.querySelectorAll("[data-v3-buy]").forEach((btn) => {
+      if (btn.dataset.wired) return;
+      btn.dataset.wired = "1";
+      btn.addEventListener("click", async () => {
+        let item;
+        try { item = JSON.parse(btn.dataset.v3Buy); } catch (_) { return; }
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Processing...";
+        try {
+          let endpoint = "/api/fragment/buy";
+          let body = {
+            external_id: item.id,
+            title: item.title,
+            price_gram: item.price_gram,
+            url: item.url,
+          };
+          if (item.source === "shop") {
+            endpoint = `/api/nft-market/${item.id}/buy`;
+            body = {};
+          }
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify(body),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            btn.disabled = false;
+            btn.textContent = origLabel;
+            return alertMsg(data.error || "Not enough balance.");
+          }
+          const balVal = data.new_balance ?? data.gram_balance;
+          if (balVal !== undefined && document.getElementById("gramBalanceVal")) {
+            document.getElementById("gramBalanceVal").textContent = `${Number(Number(balVal).toFixed(2))}`;
+          }
+          btn.textContent = "Bought ✓";
+          alertMsg("Gift bought! It will arrive in your account directly soon.");
+        } catch (_) {
+          btn.disabled = false;
+          btn.textContent = origLabel;
+          alertMsg("Network error. Please try again.");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-v3-spin]").forEach((btn) => {
+      if (btn.dataset.wired) return;
+      btn.dataset.wired = "1";
+      btn.addEventListener("click", () => {
+        try { currentSpinItem = JSON.parse(btn.dataset.v3Spin); } catch (_) { return; }
+        const t = document.getElementById("spinItemTitle");
+        const sl = document.getElementById("spinChanceSlider");
+        if (t) t.textContent = currentSpinItem.title || "Try Game to Win";
+        if (sl) sl.value = "1";
+        updateSpinCost();
+        document.getElementById("spinModal")?.classList.add("open");
+      });
+    });
+  }
+
+  function updateSpinCost() {
+    if (!currentSpinItem) return;
+    const sl = document.getElementById("spinChanceSlider");
+    const chance = parseFloat(sl ? sl.value : "1");
+    const cost = Math.max(0.05, Number(((currentSpinItem.price_gram * (chance / 100)) * (2.0 / 3.5)).toFixed(2)));
+    const cl = document.getElementById("spinChanceLabel");
+    const co = document.getElementById("spinCostLabel");
+    if (cl) cl.textContent = `${chance}%`;
+    if (co) co.textContent = `${cost}`;
+  }
+
+  async function playSpin() {
+    if (!currentSpinItem) return;
+    const btn = document.getElementById("spinPlayBtn");
+    const sl = document.getElementById("spinChanceSlider");
+    const chance = parseFloat(sl ? sl.value : "1");
+    if (btn) { btn.disabled = true; btn.textContent = "Spinning..."; }
+    try {
+      const resp = await fetch("/api/spin/play", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          title: currentSpinItem.title,
+          price_gram: currentSpinItem.price_gram,
+          chance_pct: chance,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (btn) { btn.disabled = false; btn.textContent = "Spin to Win"; }
+      if (!resp.ok || !data.ok) return alertMsg(data.error || "Spin failed.");
+      const balVal = data.new_balance ?? data.gram_balance;
+      if (balVal !== undefined && document.getElementById("gramBalanceVal")) {
+        document.getElementById("gramBalanceVal").textContent = `${Number(Number(balVal).toFixed(2))}`;
+      }
+      if (data.tickets !== undefined && document.getElementById("userTicketsVal")) {
+        document.getElementById("userTicketsVal").textContent = String(data.tickets);
+      }
+      document.getElementById("spinModal")?.classList.remove("open");
+      alertMsg(data.message || "Spin completed!");
+    } catch (_) {
+      if (btn) { btn.disabled = false; btn.textContent = "Spin to Win"; }
+      alertMsg("Network error. Please try again.");
+    }
+  }
+
+  function initV3() {
+    document.getElementById("ticketPillBtn")?.addEventListener("click", () => {
+      alertMsg("Paidsgame Tickets will work in a future upcoming update!");
+    });
+    document.getElementById("openHistoryTopBtn")?.addEventListener("click", () => {
+      document.getElementById("historyModal")?.classList.add("open");
+      if (typeof loadHistory === "function") loadHistory();
+    });
+    document.getElementById("spinChanceSlider")?.addEventListener("input", updateSpinCost);
+    document.getElementById("spinPlayBtn")?.addEventListener("click", playSpin);
+
+    // Refresh balance & tickets cleanly on startup
+    fetch("/api/me", { headers: authHeaders() })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.ok) {
+          if (document.getElementById("gramBalanceVal")) {
+            document.getElementById("gramBalanceVal").textContent = `${Number(Number(d.gram_balance || 0).toFixed(2))}`;
+          }
+          if (document.getElementById("userTicketsVal")) {
+            document.getElementById("userTicketsVal").textContent = String(d.tickets || 0);
+          }
+        }
+      })
+      .catch(() => {});
+
+    // Load horizontal sections whenever All tab opens and on boot
+    loadAllHorizontalSections();
+    document.querySelectorAll('[data-tab="all"]').forEach((btn) => {
+      btn.addEventListener("click", () => loadAllHorizontalSections());
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initV3);
+  } else {
+    initV3();
+  }
 })();
