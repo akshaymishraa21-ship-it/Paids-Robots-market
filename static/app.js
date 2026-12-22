@@ -154,16 +154,14 @@
     const friends = $("splashFriends");
     const dismiss = () => overlay.classList.add("hidden");
     $("skipSplashBtn")?.addEventListener("click", dismiss);
-    const showFounderIntro = () => {
-      const fi = $("founderIntro");
-      if (!fi) return;
-      fi.classList.add("show");
-      setTimeout(() => fi.classList.add("fade-out"), 4200);
-    };
-    overlay?.addEventListener("click", () => { dismiss(); showFounderIntro(); }, { once: true });
-    setTimeout(() => row?.classList.add("revealed"), 350);
-    setTimeout(() => friends?.classList.add("show"), 950);
-    setTimeout(() => { dismiss(); showFounderIntro(); }, 2500);
+    const fi = $("founderIntro");
+    const hideFounderIntro = () => { if (fi) { fi.classList.remove("show"); fi.classList.add("fade-out"); } };
+    // Slide "~ Founder Akshay" in from the left right when the splash opens
+    setTimeout(() => { if (fi) { fi.classList.remove("fade-out"); fi.classList.add("show"); } }, 220);
+    setTimeout(() => row?.classList.add("revealed"), 850);
+    setTimeout(() => friends?.classList.add("show"), 2000);
+    setTimeout(() => { hideFounderIntro(); dismiss(); }, 7500);
+    overlay?.addEventListener("click", () => { hideFounderIntro(); dismiss(); }, { once: true });
   }
 
   // --- Tabs ---
@@ -240,15 +238,27 @@
   }
 
   async function setMaintenanceMode(next) {
-    const { data } = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({ maintenance_mode: next }) });
-    if (data.ok) {
-      const maintOn = Boolean(data.maintenance_mode);
-      $("toggleMaintBtn").dataset.active = maintOn ? "1" : "0";
-      $("toggleMaintBtn").textContent = maintOn ? "Turn On Bot" : "Turn Off Bot";
-      $("maintOverlay").classList.toggle("visible", maintOn);
-      const maintBtn = $("maintTurnOnBtn");
-      if (maintBtn) maintBtn.style.display = maintOn ? "inline-flex" : "none";
-      showToast(maintOn ? "Bot turned OFF (Under Construction)" : "Bot turned ON");
+    const btn = $("toggleMaintBtn");
+    const mBtn = $("maintTurnOnBtn");
+    if (btn) btn.disabled = true;
+    if (mBtn) mBtn.disabled = true;
+    try {
+      const { data } = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({ maintenance_mode: next }) });
+      if (data.ok) {
+        const maintOn = Boolean(data.maintenance_mode);
+        if (btn) {
+          btn.dataset.active = maintOn ? "1" : "0";
+          btn.textContent = maintOn ? "Turn On Bot" : "Turn Off Bot";
+        }
+        $("maintOverlay")?.classList.toggle("visible", maintOn);
+        if (mBtn) mBtn.style.display = maintOn ? "inline-flex" : "none";
+        showToast(maintOn ? "Bot turned OFF (Under Construction)" : "Bot turned ON");
+      } else {
+        showToast(data.error || "Failed to update bot status");
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      if (mBtn) mBtn.disabled = false;
     }
   }
   $("toggleMaintBtn").addEventListener("click", () => setMaintenanceMode($("toggleMaintBtn").dataset.active !== "1"));
@@ -691,7 +701,11 @@
         hosted_by,
         prize_text,
         description: $("gwDescInput")?.value.trim() || "",
-        duration_minutes: parseInt($("gwDurationInput").value || "60", 10),
+        duration_minutes: (
+          (parseInt($("gwDaysInput")?.value || "0", 10) || 0) * 1440 +
+          (parseInt($("gwHoursInput")?.value || "0", 10) || 0) * 60 +
+          (parseInt($("gwMinutesInput")?.value || "0", 10) || 0)
+        ) || 60,
         max_winners: parseInt($("gwWinnersInput").value || "1", 10),
         photo_data: finalPhoto,
       }),
@@ -709,12 +723,31 @@
     const host = $("giveawayList");
     if (!data.ok || !data.giveaways.length) { host.innerHTML = `<div class="card glass small-note">No active giveaways yet.</div>`; return; }
     const isOwner = state.me && state.me.is_owner;
-    host.innerHTML = data.giveaways.map((g) => `
+    const _fmtLeft = (endIso) => {
+      if (!endIso) return "";
+      const diff = new Date(endIso.endsWith("Z") ? endIso : endIso + "Z").getTime() - Date.now();
+      if (isNaN(diff) || diff <= 0) return "Ended";
+      const mins = Math.floor(diff / 60000);
+      const d = Math.floor(mins / 1440);
+      const h = Math.floor((mins % 1440) / 60);
+      const m = mins % 60;
+      return [d ? `${d}d` : "", h ? `${h}h` : "", `${m}m`].filter(Boolean).join(" ") + " left";
+    };
+    host.innerHTML = data.giveaways.map((g) => {
+      const hostLbl = g.host_label || `Giveaway hosted by @${String(g.hosted_by || g.creator_username || "user").replace(/^@/, "")}`;
+      const joinedCls = g.user_joined ? "gw-join-btn joined-green" : "primary gw-join-btn";
+      const joinTxt = g.user_joined ? "I'm in ✓" : "Participate";
+      return `
       <div class="card glass">
-        <div class="row-between" style="margin-bottom:6px;"><div class="cat-title">${g.prize_text}</div><span class="${g.status==="active"?"badge-verified":"badge-pending"}">${g.status}</span></div>
-        <div class="small-note" style="margin-bottom:10px;">Entries: ${g.entries} • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
-        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn primary" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">Participate</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : (isOwner ? `<button class="glass-btn full" onclick="window.__rerollGw(${g.id})">Reroll Winner</button>` : "")}
-      </div>`).join("");
+        <div class="row-between" style="margin-bottom:4px;">
+          <div class="cat-title">${g.prize_text}</div>
+          <span class="${g.status==="active"?"badge-verified":"badge-pending"}" ${g.end_time ? `data-gw-end="${g.end_time}"` : ""}>${g.status==="active" && g.end_time ? _fmtLeft(g.end_time) : g.status}</span>
+        </div>
+        <div class="small-note" style="color:#7cb9ff;font-weight:600;margin-bottom:6px;">${hostLbl}</div>
+        <div class="small-note" style="margin-bottom:10px;">Live Entries: <strong>${g.entries}</strong> • Winners: ${g.max_winners} • Groups: ${g.target_chats.join(", ")} ${g.winners?.length ? `<br/>Winners: ${g.winners.join(", ")}` : ""}</div>
+        ${g.status==="active" ? `<div style="display:flex;gap:8px;"><button class="glass-btn ${joinedCls}" style="flex:1;" onclick="window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats))}')">${joinTxt}</button>${isOwner ? `<button class="glass-btn" onclick="window.__pickGw(${g.id})">Pick Winner</button>` : ""}</div>` : (isOwner ? `<button class="glass-btn full" onclick="window.__rerollGw(${g.id})">Reroll Winner</button>` : "")}
+      </div>`;
+    }).join("");
   }
 
   window.__openJoinGw = (id, encoded) => {
@@ -1001,7 +1034,7 @@
   let pendingBuyItem = null;
   let activeFilter = "";
   let fragOffset = 0;
-  const FRAG_LIMIT = 40;
+  const FRAG_LIMIT = 100;
   let shopCache = [];
   let rentCache = [];
   let fragCache = [];
@@ -1756,18 +1789,107 @@
   ];
 
   let pickedType = "";
+  let pickedModel = "";
+  let pickedBg = "";
   let connectTarget = null;
+
+  const BG_SWATCH_MAP = {
+    black: "#18181b", onyx: "#111318", obsidian: "#14161a", midnight: "#0f172a",
+    navy: "#1e3a8a", blue: "#2563eb", sapphire: "#1d4ed8", sky: "#38bdf8",
+    cyan: "#06b6d4", aqua: "#22d3ee", teal: "#14b8a6", mint: "#6ee7b7",
+    emerald: "#10b981", green: "#16a34a", forest: "#14532d", lime: "#84cc16",
+    yellow: "#eab308", gold: "#d4af37", amber: "#f59e0b", orange: "#f97316",
+    coral: "#fb7185", red: "#ef4444", crimson: "#dc2626", ruby: "#b91c1c",
+    pink: "#ec4899", rose: "#f43f5e", magenta: "#d946ef", purple: "#9333ea",
+    violet: "#7c3aed", lavender: "#a78bfa", indigo: "#4f46e5", brown: "#78350f",
+    bronze: "#b45309", silver: "#cbd5e1", gray: "#6b7280", grey: "#6b7280",
+    white: "#f8fafc", ivory: "#fefce8", sand: "#d6d3d1", peach: "#fdba74",
+  };
+
+  function guessBgColor(name) {
+    const low = String(name || "").toLowerCase();
+    for (const [k, hex] of Object.entries(BG_SWATCH_MAP)) {
+      if (low.includes(k)) return hex;
+    }
+    return "#5cb8ff";
+  }
 
   function applyGiftFilters() {
     const q = (document.getElementById("giftSearchInput")?.value || "").trim().toLowerCase();
-    const model = (document.getElementById("giftModelFilter")?.value || "").trim().toLowerCase();
-    const bg = (document.getElementById("giftBgFilter")?.value || "").trim().toLowerCase();
+    const model = pickedModel.toLowerCase();
+    const bg = pickedBg.toLowerCase();
     const t = pickedType && pickedType !== "All Gifts" ? pickedType.toLowerCase() : "";
 
     document.querySelectorAll("#shop-scroll .nft-scroll-card, #rent-scroll .nft-scroll-card, #fragment-scroll .nft-scroll-card").forEach((card) => {
       const txt = (card.textContent || "").toLowerCase();
       const ok = (!q || txt.includes(q)) && (!t || txt.includes(t)) && (!model || txt.includes(model)) && (!bg || txt.includes(bg));
       card.style.display = ok ? "" : "none";
+    });
+  }
+
+  function populateDynamicAttrMenus() {
+    const modelMenu = document.getElementById("giftModelDropdownMenu");
+    const bgMenu = document.getElementById("giftBgDropdownMenu");
+    if (!modelMenu && !bgMenu) return;
+    fetch("/api/nft-filters", { headers: authHeaders() })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d || !d.ok) return;
+        const models = Array.from(new Set((d.models || []).filter(Boolean))).sort();
+        const bgs = Array.from(new Set((d.backgrounds || d.colors || []).filter(Boolean))).sort();
+        if (modelMenu) {
+          modelMenu.innerHTML = [`<button class="gf-type-row ${!pickedModel ? "active" : ""}" type="button" data-v6-model="">All Models</button>`]
+            .concat(models.map((m) => `<button class="gf-type-row ${pickedModel === m ? "active" : ""}" type="button" data-v6-model="${String(m).replace(/"/g, "&quot;")}">${m}</button>`))
+            .join("");
+          modelMenu.querySelectorAll("[data-v6-model]").forEach((row) => {
+            row.addEventListener("click", () => {
+              pickedModel = row.dataset.v6Model || "";
+              const lbl = document.getElementById("giftModelBtnLabel");
+              if (lbl) lbl.textContent = pickedModel || "Model";
+              modelMenu.classList.remove("open");
+              applyGiftFilters();
+            });
+          });
+        }
+        if (bgMenu) {
+          bgMenu.innerHTML = [`<button class="gf-type-row ${!pickedBg ? "active" : ""}" type="button" data-v6-bg="">All Backgrounds</button>`]
+            .concat(bgs.map((b) => `<button class="gf-type-row ${pickedBg === b ? "active" : ""}" type="button" data-v6-bg="${String(b).replace(/"/g, "&quot;")}"><span class="bg-swatch-dot" style="background:${guessBgColor(b)};"></span><span>${b}</span></button>`))
+            .join("");
+          bgMenu.querySelectorAll("[data-v6-bg]").forEach((row) => {
+            row.addEventListener("click", () => {
+              pickedBg = row.dataset.v6Bg || "";
+              const lbl = document.getElementById("giftBgBtnLabel");
+              const sw = document.getElementById("giftBgBtnSwatch");
+              if (lbl) lbl.textContent = pickedBg || "Background";
+              if (sw) {
+                if (pickedBg) { sw.style.display = "inline-block"; sw.style.background = guessBgColor(pickedBg); }
+                else sw.style.display = "none";
+              }
+              bgMenu.classList.remove("open");
+              applyGiftFilters();
+            });
+          });
+        }
+      })
+      .catch(() => {});
+  }
+
+  function wireDropdownToggle(btnId, menuId) {
+    const btn = document.getElementById(btnId);
+    const menu = document.getElementById(menuId);
+    if (!btn || !menu) return;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.querySelectorAll(".gf-dropdown-menu.open").forEach((m) => { if (m !== menu) m.classList.remove("open"); });
+      const isOpen = menu.classList.toggle("open");
+      if (isOpen) {
+        const rect = btn.getBoundingClientRect();
+        menu.style.top = `${Math.min(window.innerHeight - 325, rect.bottom + 6)}px`;
+        menu.style.left = `${Math.max(10, Math.min(window.innerWidth - 238, rect.left))}px`;
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!menu.contains(e.target) && e.target !== btn) menu.classList.remove("open");
     });
   }
 
@@ -1966,6 +2088,9 @@
 
   function initV6() {
     setupGiftTypeDropdown();
+    wireDropdownToggle("giftModelDropdownBtn", "giftModelDropdownMenu");
+    wireDropdownToggle("giftBgDropdownBtn", "giftBgDropdownMenu");
+    populateDynamicAttrMenus();
     document.getElementById("submitConnectRentBtn")?.addEventListener("click", submitConnectRent);
     document.getElementById("openOwnerRequestsBtn")?.addEventListener("click", openOwnerRequestsModal);
     document.getElementById("profileOwnerRequestsBtn")?.addEventListener("click", openOwnerRequestsModal);
