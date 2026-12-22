@@ -497,8 +497,28 @@ def sync_fragment_gifts_cache(max_items: int = 500) -> dict:
     return {"ok": True, "synced": len(items)}
 
 
-def sync_marketapp_rent_cache(limit: int = 200) -> dict:
-    """Fetches live rentable gifts from MarketApp GET /v1/rent/gifts/ with raw Authorization header (NO Bearer prefix)."""
+def _extract_rent_image(row: dict) -> str:
+    """Extracts image URL from top-level, nested metadata/nft/gift, or previews[] in MarketApp rent rows."""
+    for k in ("image_url", "image", "preview_url", "preview", "photo_url", "photo", "thumbnail", "icon"):
+        v = row.get(k)
+        if isinstance(v, str) and v.startswith("http"):
+            return v
+    for parent_k in ("metadata", "nft", "gift", "item"):
+        p = row.get(parent_k)
+        if isinstance(p, dict):
+            nested = _extract_rent_image(p)
+            if nested:
+                return nested
+    previews = row.get("previews")
+    if isinstance(previews, list) and previews:
+        for pv in reversed(previews):
+            if isinstance(pv, dict) and isinstance(pv.get("url"), str) and pv["url"].startswith("http"):
+                return pv["url"]
+    return ""
+
+
+def sync_marketapp_rent_cache(limit: int = 500) -> dict:
+    """Fetches paginated live rentable gifts from MarketApp GET /v1/rent/gifts/ with raw Authorization header."""
     import os
     from datetime import datetime
     from db import get_db
@@ -513,85 +533,128 @@ def sync_marketapp_rent_cache(limit: int = 200) -> dict:
         print("[MARKETAPP_RENT] SKIP: MARKETAPP_API_TOKEN env var is empty", flush=True)
         return {"ok": True, "synced": 0, "note": "Set MARKETAPP_API_TOKEN env var to sync live Paidsgame Rent listings"}
 
+    headers = {"Authorization": token, "Accept": "application/json", "User-Agent": BROWSER_HEADERS["User-Agent"]}
     items = []
-    try:
-        headers = {"Authorization": token, "Accept": "application/json", "User-Agent": BROWSER_HEADERS["User-Agent"]}
-        r = requests.get(api_url, headers=headers, timeout=15)
-        if r.status_code in (401, 403) and not token.lower().startswith("bearer "):
-            r2 = requests.get(api_url, headers={**headers, "Authorization": f"Bearer {token}"}, timeout=15)
-            if r2.ok:
-                r = r2
-        print(f"[MARKETAPP_RENT] GET {api_url} -> HTTP {r.status_code} | body[:300]={r.text[:300]}", flush=True)
-        if not r.ok:
-            return {"ok": False, "synced": 0, "error": f"MarketApp HTTP {r.status_code}: {r.text[:160]}"}
-        payload = r.json()
-        if isinstance(payload, list):
-            raw_list = payload
-        elif isinstance(payload, dict):
-            raw_list = (
-                payload.get("items")
-                or payload.get("results")
-                or payload.get("gifts")
-                or payload.get("data")
-                or payload.get("rentals")
-                or []
-            )
-            if isinstance(raw_list, dict):
-                raw_list = raw_list.get("items") or raw_list.get("results") or raw_list.get("gifts") or []
-        else:
-            raw_list = []
+    seen_ids = set()
+    cursor_val = None
+    offset_val = 0
 
-        print(f"[MARKETAPP_RENT] Parsed raw_list count={len(raw_list)}", flush=True)
-        for row in raw_list[:limit]:
-            if not isinstance(row, dict):
-                continue
-            # Support nested price/status objects too
-            raw_price = (
-                row.get("price_per_day_ton")
-                or row.get("price_per_day")
-                or row.get("price")
-                or row.get("min_price")
-                or (row.get("status") or {}).get("price_per_day")
-                or (row.get("sale") or {}).get("price")
-                or 0
-            )
-            try:
-                ppd_ton = float(raw_price)
-                if ppd_ton > 1e6:  # nanotons safeguard
-                    ppd_ton = ppd_ton / 1e9
-            except (TypeError, ValueError):
-                continue
-            if ppd_ton <= 0:
-                continue
-            ppd_gram = round(ppd_ton * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
-            ext_id = str(row.get("id") or row.get("address") or row.get("nft_address") or row.get("slug") or row.get("name") or "")
-            if not ext_id:
-                continue
-            attrs = row.get("attributes") or []
-            model_val = str(row.get("model") or "")
-            bg_val = str(row.get("backdrop") or row.get("background") or row.get("color") or "")
-            if isinstance(attrs, list):
-                for a in attrs:
-                    if not isinstance(a, dict):
-                        continue
-                    t = str(a.get("trait_type") or a.get("type") or "").lower()
-                    if "model" in t and not model_val:
-                        model_val = str(a.get("value") or "")
-                    elif ("backdrop" in t or "background" in t or "color" in t) and not bg_val:
-                        bg_val = str(a.get("value") or "")
-            items.append({
-                "external_id": ext_id[:120],
-                "name": str(row.get("name") or row.get("title") or ext_id)[:100],
-                "collection": str(row.get("collection_name") or row.get("collection") or "Paidsgame Rent")[:60],
-                "model": model_val[:60],
-                "background": bg_val[:60],
-                "image_url": str(row.get("image") or row.get("image_url") or row.get("preview") or row.get("photo") or "")[:400],
-                "price_per_day_ton": ppd_ton,
-                "price_per_day_gram": ppd_gram,
-                "min_days": max(1, int(row.get("min_days") or row.get("duration") or row.get("days") or 1)),
-                "max_days": max(1, int(row.get("max_days") or 30)),
-                "source_url": str(row.get("url") or "https://marketapp.org/rent/")[:300],
-            })
+    try:
+        for page in range(20):  # up to ~400-1000+ rentals depending on page size
+            if len(items) >= limit:
+                break
+            params = {}
+            if cursor_val:
+                params["cursor"] = cursor_val
+            elif page > 0:
+                params["offset"] = offset_val
+            params["limit"] = 100
+            r = requests.get(api_url, headers=headers, params=params, timeout=15)
+            if r.status_code in (401, 403) and not token.lower().startswith("bearer "):
+                r2 = requests.get(api_url, headers={**headers, "Authorization": f"Bearer {token}"}, params=params, timeout=15)
+                if r2.ok:
+                    r = r2
+            if page == 0:
+                print(f"[MARKETAPP_RENT] GET {api_url} -> HTTP {r.status_code} | body[:300]={r.text[:300]}", flush=True)
+            if not r.ok:
+                if page == 0:
+                    return {"ok": False, "synced": 0, "error": f"MarketApp HTTP {r.status_code}: {r.text[:160]}"}
+                break
+            payload = r.json()
+            next_cursor = None
+            if isinstance(payload, list):
+                raw_list = payload
+            elif isinstance(payload, dict):
+                next_cursor = payload.get("cursor") or payload.get("next_cursor") or payload.get("next")
+                raw_list = (
+                    payload.get("items")
+                    or payload.get("results")
+                    or payload.get("gifts")
+                    or payload.get("data")
+                    or payload.get("rentals")
+                    or []
+                )
+                if isinstance(raw_list, dict):
+                    next_cursor = next_cursor or raw_list.get("cursor") or raw_list.get("next_cursor")
+                    raw_list = raw_list.get("items") or raw_list.get("results") or raw_list.get("gifts") or []
+            else:
+                raw_list = []
+
+            if page == 0 and raw_list and isinstance(raw_list[0], dict):
+                print(f"[MARKETAPP_RENT] sample_keys={list(raw_list[0].keys())}", flush=True)
+
+            if not raw_list:
+                break
+
+            added_this_page = 0
+            for row in raw_list:
+                if not isinstance(row, dict) or len(items) >= limit:
+                    continue
+                meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+                nft_obj = row.get("nft") if isinstance(row.get("nft"), dict) else {}
+                raw_price = (
+                    row.get("price_per_day_ton")
+                    or row.get("price_per_day")
+                    or row.get("price")
+                    or row.get("min_price")
+                    or (row.get("status") or {}).get("price_per_day")
+                    or (row.get("sale") or {}).get("price")
+                    or 0
+                )
+                try:
+                    ppd_ton = float(raw_price)
+                    if ppd_ton > 1e6:
+                        ppd_ton = ppd_ton / 1e9
+                except (TypeError, ValueError):
+                    continue
+                if ppd_ton <= 0:
+                    continue
+                ppd_gram = round(ppd_ton * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
+                ext_id = str(row.get("id") or row.get("address") or row.get("nft_address") or nft_obj.get("address") or row.get("slug") or row.get("name") or "")
+                if not ext_id or ext_id in seen_ids:
+                    continue
+                seen_ids.add(ext_id)
+                attrs = row.get("attributes") or meta.get("attributes") or nft_obj.get("attributes") or []
+                model_val = str(row.get("model") or meta.get("model") or "")
+                bg_val = str(row.get("backdrop") or row.get("background") or row.get("color") or meta.get("backdrop") or "")
+                if isinstance(attrs, list):
+                    for a in attrs:
+                        if not isinstance(a, dict):
+                            continue
+                        t = str(a.get("trait_type") or a.get("type") or "").lower()
+                        if "model" in t and not model_val:
+                            model_val = str(a.get("value") or "")
+                        elif ("backdrop" in t or "background" in t or "color" in t) and not bg_val:
+                            bg_val = str(a.get("value") or "")
+                name_val = str(row.get("name") or row.get("title") or meta.get("name") or nft_obj.get("name") or ext_id)
+                col_val = str(row.get("collection_name") or row.get("collection") or meta.get("collection") or "Paidsgame Rent")
+                if isinstance(row.get("collection"), dict):
+                    col_val = str(row["collection"].get("name") or "Paidsgame Rent")
+                img_url = _extract_rent_image(row)
+                items.append({
+                    "external_id": ext_id[:120],
+                    "name": name_val[:100],
+                    "collection": col_val[:60],
+                    "model": model_val[:60],
+                    "background": bg_val[:60],
+                    "image_url": img_url[:400],
+                    "price_per_day_ton": ppd_ton,
+                    "price_per_day_gram": ppd_gram,
+                    "min_days": max(1, int(row.get("min_days") or row.get("duration") or row.get("days") or 1)),
+                    "max_days": max(1, int(row.get("max_days") or 30)),
+                    "source_url": str(row.get("url") or f"https://marketapp.org/rent/")[:300],
+                })
+                added_this_page += 1
+
+            print(f"[MARKETAPP_RENT] page={page} raw={len(raw_list)} added={added_this_page} total={len(items)}", flush=True)
+            if added_this_page == 0:
+                break
+            if next_cursor and next_cursor != cursor_val:
+                cursor_val = next_cursor
+            elif not next_cursor and len(raw_list) >= 15:
+                offset_val += len(raw_list)
+            else:
+                break
     except Exception as exc:
         print(f"[MARKETAPP_RENT] ERROR: {exc}", flush=True)
         return {"ok": False, "synced": 0, "error": str(exc)}
@@ -619,7 +682,6 @@ def sync_marketapp_rent_cache(limit: int = 200) -> dict:
     conn.close()
     print(f"[MARKETAPP_RENT] Synced {len(items)} rental NFTs to DB!", flush=True)
     return {"ok": True, "synced": len(items)}
-
 
 async def parse_nft_gift_link(link: str):
     """Reliably extracts REAL Name, Number, Model, Backdrop/Color, Symbol, Image URL, and Floor Price."""
