@@ -366,8 +366,8 @@ BROWSER_HEADERS = {
 }
 
 
-def sync_fragment_gifts_cache(limit: int = 40) -> dict:
-    """Read-only live gift catalog from https://fragment.com/gifts cached in DB."""
+def sync_fragment_gifts_cache(max_items: int = 500) -> dict:
+    """Paginates https://fragment.com/gifts (read-only) to cache ALL available Fragment gifts."""
     import os, re
     from datetime import datetime
     from bs4 import BeautifulSoup
@@ -378,26 +378,31 @@ def sync_fragment_gifts_cache(limit: int = 40) -> dict:
     api_url = os.getenv("FRAGMENT_API_URL", "").strip()
     api_key = os.getenv("FRAGMENT_API_KEY", "").strip()
     items = []
+    seen_ids = set()
 
     try:
         if api_url:
             headers = {"Authorization": api_key, "Accept": "application/json"} if api_key else {"Accept": "application/json"}
-            r = requests.get(api_url, headers=headers, timeout=12)
+            r = requests.get(api_url, headers=headers, timeout=15)
+            print(f"[FRAGMENT_SYNC] API HTTP {r.status_code}: {r.text[:300]}", flush=True)
             if r.ok:
                 payload = r.json()
-                raw_list = payload.get("items") or payload.get("gifts") or (payload if isinstance(payload, list) else [])
-                for row in raw_list[:limit]:
+                raw_list = payload if isinstance(payload, list) else (
+                    payload.get("items") or payload.get("gifts") or payload.get("results") or payload.get("data") or []
+                )
+                for row in raw_list[:max_items]:
                     ton_p = float(row.get("price_ton") or row.get("price") or 0)
                     gram_p = round(ton_p * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
                     ext_id = str(row.get("id") or row.get("slug") or row.get("name") or "")
-                    if not ext_id or gram_p <= 0:
+                    if not ext_id or gram_p <= 0 or ext_id in seen_ids:
                         continue
+                    seen_ids.add(ext_id)
                     items.append({
                         "external_id": ext_id[:120],
                         "name": str(row.get("name") or ext_id)[:100],
                         "collection": str(row.get("collection") or "Fragment Gift")[:60],
-                        "model": str(row.get("model") or "")[:50],
-                        "background": str(row.get("background") or "")[:50],
+                        "model": str(row.get("model") or "")[:60],
+                        "background": str(row.get("background") or row.get("backdrop") or "")[:60],
                         "symbol": str(row.get("symbol") or "")[:50],
                         "image_url": str(row.get("image_url") or row.get("image") or "")[:400],
                         "price_ton": ton_p,
@@ -405,28 +410,44 @@ def sync_fragment_gifts_cache(limit: int = 40) -> dict:
                         "source_url": str(row.get("url") or f"https://fragment.com/gift/{ext_id}")[:300],
                     })
         else:
-            r = requests.get("https://fragment.com/gifts", headers=BROWSER_HEADERS, timeout=15)
-            if r.ok:
+            offset = 0
+            page_size = 60
+            for page in range(10):  # up to ~600 items
+                if len(items) >= max_items:
+                    break
+                url = "https://fragment.com/gifts" if offset == 0 else f"https://fragment.com/gifts?sort=price_asc&offset={offset}"
+                r = requests.get(url, headers=BROWSER_HEADERS, timeout=15)
+                print(f"[FRAGMENT_SYNC] page={page} offset={offset} HTTP {r.status_code} len={len(r.text)}", flush=True)
+                if not r.ok:
+                    break
                 soup = BeautifulSoup(r.text, "html.parser")
-                rows = soup.select("a.tm-grid-item, tr.tm-row-selectable")[:limit]
+                rows = soup.select("a.tm-grid-item, tr.tm-row-selectable")
+                if not rows:
+                    break
+                added_this_page = 0
                 for idx, row in enumerate(rows):
                     href = row.get("href", "") or ""
                     full_url = f"https://fragment.com{href}" if href.startswith("/") else (href or "https://fragment.com/gifts")
                     name_el = row.select_one(".tm-value, .tm-grid-item-value, .item-name")
                     price_el = row.select_one(".icon-ton, .tm-grid-item-value.tm-value")
                     img_el = row.select_one("img")
-                    name = name_el.get_text(strip=True) if name_el else f"Fragment Gift #{idx + 1}"
+                    name = name_el.get_text(strip=True) if name_el else f"Fragment Gift #{offset + idx + 1}"
                     raw_price = price_el.get_text(strip=True) if price_el else "0"
                     num_match = re.search(r"[\d,.]+", raw_price)
                     ton_p = float(num_match.group(0).replace(",", "")) if num_match else 0.0
                     gram_p = round(ton_p * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
                     if gram_p <= 0:
                         continue
-                    slug = (href.strip("/").split("/")[-1] if href else f"frag_{idx}")[:120]
+                    slug = (href.strip("/").split("/")[-1] if href else f"frag_{offset}_{idx}")[:120]
+                    if slug in seen_ids:
+                        continue
+                    seen_ids.add(slug)
+                    # Extract base collection/gift type from name (strip trailing #123)
+                    base_col = re.sub(r"\s*#\d+$", "", name).strip() or "Fragment Gift"
                     items.append({
                         "external_id": slug,
                         "name": name[:100],
-                        "collection": "Fragment Gift",
+                        "collection": base_col[:60],
                         "model": "",
                         "background": "",
                         "symbol": "",
@@ -435,9 +456,15 @@ def sync_fragment_gifts_cache(limit: int = 40) -> dict:
                         "price_gram": gram_p,
                         "source_url": full_url[:300],
                     })
-    except Exception:
-        return {"ok": False, "synced": 0, "error": "Fragment unreachable"}
+                    added_this_page += 1
+                if added_this_page == 0 or len(rows) < 20:
+                    break
+                offset += len(rows)
+    except Exception as exc:
+        print(f"[FRAGMENT_SYNC] ERROR: {exc}", flush=True)
+        return {"ok": False, "synced": 0, "error": str(exc)}
 
+    print(f"[FRAGMENT_SYNC] Total parsed: {len(items)}", flush=True)
     if not items:
         return {"ok": True, "synced": 0, "note": "No new Fragment listings parsed"}
 
@@ -447,7 +474,7 @@ def sync_fragment_gifts_cache(limit: int = 40) -> dict:
         cursor.execute(
             "INSERT INTO fragment_gifts (external_id, name, collection, model, background, symbol, image_url, price_ton, price_gram, source_url, available, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
-            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url, "
+            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, collection=excluded.collection, image_url=excluded.image_url, "
             "price_ton=excluded.price_ton, price_gram=excluded.price_gram, source_url=excluded.source_url, "
             "available=1, updated_at=excluded.updated_at",
             (
@@ -460,78 +487,128 @@ def sync_fragment_gifts_cache(limit: int = 40) -> dict:
     return {"ok": True, "synced": len(items)}
 
 
-def sync_marketapp_rent_cache(limit: int = 40) -> dict:
-    """Fetches live rentable gifts from MarketApp GET /v1/rent/gifts/ using raw MARKETAPP_API_TOKEN (NO Bearer prefix)."""
+def sync_marketapp_rent_cache(limit: int = 200) -> dict:
+    """Fetches live rentable gifts from MarketApp GET /v1/rent/gifts/ with raw Authorization header (NO Bearer prefix)."""
     import os
     from datetime import datetime
     from db import get_db
 
-    token = (os.getenv("MARKETAPP_API_TOKEN") or os.getenv("MARKETAPP_API_KEY") or "").strip()
+    token = os.getenv("MARKETAPP_API_TOKEN", "").strip() or os.getenv("MARKETAPP_API_KEY", "").strip()
     api_base = os.getenv("MARKETAPP_API_BASE", "https://api.marketapp.org").rstrip("/")
     api_url = os.getenv("MARKETAPP_API_URL", "").strip() or f"{api_base}/v1/rent/gifts/"
     markup_pct = float(os.getenv("MARKETAPP_MARKUP_PCT", "0") or 0)
     ton_to_gram = _get_ton_to_gram_rate()
 
     if not token:
+        print("[MARKETAPP_RENT] SKIP: MARKETAPP_API_TOKEN env var is empty", flush=True)
         return {"ok": True, "synced": 0, "note": "Set MARKETAPP_API_TOKEN env var to sync live Paidsgame Rent listings"}
 
     items = []
     try:
         headers = {"Authorization": token, "Accept": "application/json"}
         r = requests.get(api_url, headers=headers, timeout=15)
-        if r.ok:
-            payload = r.json()
-            raw_list = payload if isinstance(payload, list) else (payload.get("items") or payload.get("results") or payload.get("rentals") or [])
-            for row in raw_list[:limit]:
-                ppd_ton = float(row.get("price_per_day_ton") or row.get("price_per_day") or row.get("price") or row.get("min_price") or 0)
-                if ppd_ton <= 0:
-                    continue
-                ppd_gram = round(ppd_ton * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
-                ext_id = str(row.get("id") or row.get("address") or row.get("name") or "")
-                if not ext_id:
-                    continue
-                items.append({
-                    "external_id": ext_id[:120],
-                    "name": str(row.get("name") or row.get("title") or ext_id)[:100],
-                    "collection": str(row.get("collection_name") or row.get("collection") or "Paidsgame Rent")[:60],
-                    "image_url": str(row.get("image") or row.get("image_url") or row.get("preview") or "")[:400],
-                    "price_per_day_ton": ppd_ton,
-                    "price_per_day_gram": ppd_gram,
-                    "min_days": max(1, int(row.get("min_days") or row.get("duration") or row.get("days") or 1)),
-                    "max_days": max(1, int(row.get("max_days") or 30)),
-                    "source_url": str(row.get("url") or "https://marketapp.org/rent/")[:300],
-                })
+        print(f"[MARKETAPP_RENT] GET {api_url} -> HTTP {r.status_code} | body[:300]={r.text[:300]}", flush=True)
+        if not r.ok:
+            return {"ok": False, "synced": 0, "error": f"MarketApp HTTP {r.status_code}: {r.text[:160]}"}
+        payload = r.json()
+        if isinstance(payload, list):
+            raw_list = payload
+        elif isinstance(payload, dict):
+            raw_list = (
+                payload.get("items")
+                or payload.get("results")
+                or payload.get("gifts")
+                or payload.get("data")
+                or payload.get("rentals")
+                or []
+            )
+            if isinstance(raw_list, dict):
+                raw_list = raw_list.get("items") or raw_list.get("results") or raw_list.get("gifts") or []
         else:
-            return {"ok": False, "synced": 0, "error": f"MarketApp HTTP {r.status_code}"}
-    except Exception:
-        return {"ok": False, "synced": 0, "error": "MarketApp API unreachable"}
+            raw_list = []
+
+        print(f"[MARKETAPP_RENT] Parsed raw_list count={len(raw_list)}", flush=True)
+        for row in raw_list[:limit]:
+            if not isinstance(row, dict):
+                continue
+            # Support nested price/status objects too
+            raw_price = (
+                row.get("price_per_day_ton")
+                or row.get("price_per_day")
+                or row.get("price")
+                or row.get("min_price")
+                or (row.get("status") or {}).get("price_per_day")
+                or (row.get("sale") or {}).get("price")
+                or 0
+            )
+            try:
+                ppd_ton = float(raw_price)
+                if ppd_ton > 1e6:  # nanotons safeguard
+                    ppd_ton = ppd_ton / 1e9
+            except (TypeError, ValueError):
+                continue
+            if ppd_ton <= 0:
+                continue
+            ppd_gram = round(ppd_ton * ton_to_gram * (1.0 + markup_pct / 100.0), 2)
+            ext_id = str(row.get("id") or row.get("address") or row.get("nft_address") or row.get("slug") or row.get("name") or "")
+            if not ext_id:
+                continue
+            attrs = row.get("attributes") or []
+            model_val = str(row.get("model") or "")
+            bg_val = str(row.get("backdrop") or row.get("background") or row.get("color") or "")
+            if isinstance(attrs, list):
+                for a in attrs:
+                    if not isinstance(a, dict):
+                        continue
+                    t = str(a.get("trait_type") or a.get("type") or "").lower()
+                    if "model" in t and not model_val:
+                        model_val = str(a.get("value") or "")
+                    elif ("backdrop" in t or "background" in t or "color" in t) and not bg_val:
+                        bg_val = str(a.get("value") or "")
+            items.append({
+                "external_id": ext_id[:120],
+                "name": str(row.get("name") or row.get("title") or ext_id)[:100],
+                "collection": str(row.get("collection_name") or row.get("collection") or "Paidsgame Rent")[:60],
+                "model": model_val[:60],
+                "background": bg_val[:60],
+                "image_url": str(row.get("image") or row.get("image_url") or row.get("preview") or row.get("photo") or "")[:400],
+                "price_per_day_ton": ppd_ton,
+                "price_per_day_gram": ppd_gram,
+                "min_days": max(1, int(row.get("min_days") or row.get("duration") or row.get("days") or 1)),
+                "max_days": max(1, int(row.get("max_days") or 30)),
+                "source_url": str(row.get("url") or "https://marketapp.org/rent/")[:300],
+            })
+    except Exception as exc:
+        print(f"[MARKETAPP_RENT] ERROR: {exc}", flush=True)
+        return {"ok": False, "synced": 0, "error": str(exc)}
 
     if not items:
-        return {"ok": True, "synced": 0}
+        return {"ok": True, "synced": 0, "note": "No valid rental entries parsed"}
 
     now_iso = datetime.utcnow().isoformat()
     conn, cursor = get_db()
     for it in items:
         cursor.execute(
-            "INSERT INTO rent_nfts (external_id, name, collection, image_url, price_per_day_ton, price_per_day_gram, min_days, max_days, source_url, available, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
-            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url, "
-            "price_per_day_ton=excluded.price_per_day_ton, price_per_day_gram=excluded.price_per_day_gram, "
-            "min_days=excluded.min_days, max_days=excluded.max_days, source_url=excluded.source_url, "
-            "available=1, updated_at=excluded.updated_at",
+            "INSERT INTO rent_nfts (external_id, name, collection, model, background, image_url, price_per_day_ton, price_per_day_gram, min_days, max_days, source_url, available, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
+            "ON CONFLICT(external_id) DO UPDATE SET name=excluded.name, collection=excluded.collection, model=excluded.model, "
+            "background=excluded.background, image_url=excluded.image_url, price_per_day_ton=excluded.price_per_day_ton, "
+            "price_per_day_gram=excluded.price_per_day_gram, min_days=excluded.min_days, max_days=excluded.max_days, "
+            "source_url=excluded.source_url, available=1, updated_at=excluded.updated_at",
             (
-                it["external_id"], it["name"], it["collection"], it["image_url"],
-                it["price_per_day_ton"], it["price_per_day_gram"], it["min_days"],
-                it["max_days"], it["source_url"], now_iso,
+                it["external_id"], it["name"], it["collection"], it["model"], it["background"],
+                it["image_url"], it["price_per_day_ton"], it["price_per_day_gram"],
+                it["min_days"], it["max_days"], it["source_url"], now_iso,
             ),
         )
     conn.commit()
     conn.close()
+    print(f"[MARKETAPP_RENT] Synced {len(items)} rental NFTs to DB!", flush=True)
     return {"ok": True, "synced": len(items)}
 
 
 async def parse_nft_gift_link(link: str):
-    """Auto-fetches NFT Name, Number, Model, Color/Backdrop, Floor Price, and image from t.me/nft/... or fragment.com/gift/..."""
+    """Reliably extracts REAL Name, Number, Model, Backdrop/Color, Symbol, Image URL, and Floor Price."""
     import re
     import aiohttp
     from bs4 import BeautifulSoup
@@ -550,35 +627,81 @@ async def parse_nft_gift_link(link: str):
 
     soup = BeautifulSoup(html, "html.parser")
     text = soup.get_text(" ", strip=True)
-    title_el = soup.select_one("h1, .tgme_gift_model, meta[property='og:title']")
-    title = (
-        title_el.get("content", "").strip()
-        if title_el and title_el.name == "meta"
-        else (title_el.get_text(strip=True) if title_el else "NFT Gift")
-    )
-    img_el = soup.select_one("meta[property='og:image']")
-    image_url = img_el.get("content", "").strip() if img_el else ""
 
-    num_match = re.search(r"#(\d+)", title) or re.search(r"-(\d+)$", clean_link)
+    # Extract Name & Number from og:title / h1 / URL slug
+    og_title = soup.select_one("meta[property='og:title']")
+    h1_el = soup.select_one("h1, .tm-section-header-title, .tgme_page_title")
+    raw_title = (
+        (og_title.get("content", "").strip() if og_title else "")
+        or (h1_el.get_text(" ", strip=True) if h1_el else "")
+        or "NFT Gift"
+    )
+    # Clean trailing suffixes like "— Telegram" or "on Fragment"
+    raw_title = re.sub(r"\s*[–—|]\s*(Telegram|Fragment).*$", "", raw_title, flags=re.I).strip()
+
+    num_match = re.search(r"#(\d+)", raw_title) or re.search(r"-(\d+)(?:/)?(?:\?.*)?$", clean_link)
     number = num_match.group(1) if num_match else ""
+    if number and f"#{number}" not in raw_title:
+        full_name = f"{raw_title} #{number}"
+    else:
+        full_name = raw_title
+
+    # Extract real preview image (og:image -> twitter:image -> first gift img)
+    img_url = ""
+    for sel, attr in (
+        ("meta[property='og:image']", "content"),
+        ("meta[name='twitter:image']", "content"),
+        ("img.tgme_gift_image", "src"),
+        (".tm-item-photo img", "src"),
+        ("img", "src"),
+    ):
+        el = soup.select_one(sel)
+        if el and el.get(attr):
+            cand = el.get(attr).strip()
+            if cand.startswith("http"):
+                img_url = cand
+                break
 
     details = {
-        "name": title[:100] or "NFT Gift",
+        "name": full_name[:100] or "NFT Gift",
         "number": number,
         "model": "Unknown",
         "color": "Unknown",
+        "symbol": "",
         "floor_gram": 0.0,
-        "image_url": image_url[:400],
+        "image_url": img_url[:400],
         "link": clean_link,
     }
+
+    # Parse exact table rows (t.me/nft and fragment.com/gift both use <tr><th>Key</th><td>Value</td></tr>)
     for row in soup.select("tr"):
         cols = [c.get_text(" ", strip=True) for c in row.select("th, td")]
         if len(cols) >= 2:
             key = cols[0].lower()
+            val = re.sub(r"\s+\d+(?:\.\d+)?%$", "", cols[1]).strip()  # strip rarity % if present
             if "model" in key:
-                details["model"] = cols[1][:60]
-            elif "backdrop" in key or "color" in key or "background" in key:
-                details["color"] = cols[1][:60]
+                details["model"] = val[:60]
+            elif "backdrop" in key or "background" in key or "color" in key:
+                details["color"] = val[:60]
+            elif "symbol" in key or "pattern" in key:
+                details["symbol"] = val[:60]
+
+    # Fallback: scan og:description (t.me/nft puts "Model: X / Backdrop: Y" in og:description!)
+    og_desc = soup.select_one("meta[property='og:description']")
+    if og_desc and og_desc.get("content"):
+        desc = og_desc["content"]
+        if details["model"] == "Unknown":
+            mm = re.search(r"Model:\s*([^\n]+)", desc, re.I)
+            if mm:
+                details["model"] = mm.group(1).strip()[:60]
+        if details["color"] == "Unknown":
+            bm = re.search(r"(?:Backdrop|Background|Color):\s*([^\n]+)", desc, re.I)
+            if bm:
+                details["color"] = bm.group(1).strip()[:60]
+        if not details["symbol"]:
+            sm = re.search(r"Symbol:\s*([^\n]+)", desc, re.I)
+            if sm:
+                details["symbol"] = sm.group(1).strip()[:60]
 
     floor_match = re.search(r"Floor[^0-9]*([\d,.]+)", text, re.IGNORECASE)
     if floor_match:
@@ -587,3 +710,72 @@ async def parse_nft_gift_link(link: str):
         except ValueError:
             pass
     return details
+
+
+async def check_incoming_ton_deposits(db_mod, bot_token: str = "", deposit_address: str = "Disturborme.ton"):
+    """Checks incoming TON transfers with PG_<user_id> memo to Disturborme.ton and increments atomically."""
+    import aiohttp
+    from datetime import datetime
+    ton_to_gram = _get_ton_to_gram_rate()
+    url = f"https://tonapi.io/v2/blockchain/accounts/{deposit_address}/transactions?limit=20"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=15) as resp:
+                if resp.status != 200:
+                    return 0
+                data = await resp.json()
+    except Exception:
+        return 0
+
+    credited = 0
+    for tx in data.get("transactions", []):
+        tx_hash = (tx.get("hash") or "").strip()
+        if not tx_hash:
+            continue
+        in_msg = tx.get("in_msg") or {}
+        value_nano = int(in_msg.get("value", 0) or 0)
+        if value_nano <= 0:
+            continue
+        decoded = in_msg.get("decoded_body") or {}
+        comment = str(decoded.get("text", "")).strip()
+        if not comment.startswith("PG_"):
+            continue
+        try:
+            user_id = int(comment.replace("PG_", "", 1))
+        except ValueError:
+            continue
+        conn, cursor = db_mod.get_db()
+        cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (tx_hash,))
+        if cursor.fetchone():
+            conn.close()
+            continue
+        gram_amount = round((value_nano / 1e9) * ton_to_gram, 2)
+        cursor.execute(
+            "INSERT INTO processed_txs (tx_hash, user_id, sender_wallet, recipient, amount_ton, amount_gram, verified_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (tx_hash, user_id, "", deposit_address, value_nano / 1e9, gram_amount, datetime.utcnow().isoformat()),
+        )
+        conn.commit()
+        conn.close()
+        ok, new_bal = db_mod.atomic_adjust_gram_balance(user_id, "", gram_amount)
+        if ok:
+            db_mod.log_history(user_id, "", "DEPOSIT", f"{value_nano/1e9:.4f} TON", f"+{gram_amount:g}")
+            credited += 1
+            if bot_token:
+                try:
+                    requests.post(
+                        f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                        data={
+                            "chat_id": user_id,
+                            "text": (
+                                f"✅ <b>Top-Up Received!</b>\n"
+                                f"Added: <b>{gram_amount:g}</b> <tg-emoji emoji-id=\"5256103955196321628\">💎</tg-emoji>\n"
+                                f"New Balance: <b>{new_bal:g}</b> <tg-emoji emoji-id=\"5256103955196321628\">💎</tg-emoji>"
+                            ),
+                            "parse_mode": "HTML",
+                        },
+                        timeout=5,
+                    )
+                except Exception:
+                    pass
+    return credited
