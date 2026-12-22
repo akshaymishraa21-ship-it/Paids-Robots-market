@@ -63,14 +63,20 @@
     <!-- TAB 1: MARKET -->
     <section id="tab-market" class="tab-panel active">
       <header class="top-bar glass">
-        <div id="userAvatarBox" class="user-square">P</div>
-        <div class="balance-pill" id="gramMenuBtn" style="cursor:pointer;">
-          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>
-          <span id="gramBalanceVal" class="balance-value">0.0 gram</span>
+        <button id="openHistoryTopBtn" class="glass-btn history-btn" type="button">History</button>
+        <div class="top-right-pills">
+          <button id="ticketPillBtn" class="glass-btn ticket-pill" type="button" aria-label="Paidsgame Tickets">
+            <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5406595657878220722" style="pointer-events:none;"></span>
+            <span id="userTicketsVal">0</span>
+          </button>
+          <div class="balance-pill" id="gramMenuBtn" style="cursor:pointer;">
+            <span id="gramBalanceVal" class="balance-value">0</span>
+            <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;"></span>
+          </div>
+          <button id="openDepositBtn" class="glass-btn plus-circle-btn" type="button" aria-label="Deposit Gram">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
         </div>
-        <button id="openDepositBtn" class="glass-btn plus-circle-btn" type="button" aria-label="Deposit Gram">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
       </header>
 
       <!-- Chat Stars Rain Strip -->
@@ -196,11 +202,23 @@
       <div id="giveawayList"></div>
     </section>
 
-    <!-- TAB 3: ALL & PUBLIC HISTORY -->
+    <!-- TAB 3: ALL (NFT Gift Shop -> Fragment Gifts -> Paidsgame Rent -> About Us) -->
     <section id="tab-all" class="tab-panel">
-      <div class="section-head"><h2>All &amp; Activity History</h2></div>
-      <div class="card glass">
-        <div class="cat-title" style="margin-bottom:8px;">Official Links</div>
+      <div class="section-head">
+        <h2>NFT Gift Shop</h2>
+        <button id="openFullNftFromAllBtn" class="glass-btn" style="padding:5px 11px;font-size:11px;" type="button">View All</button>
+      </div>
+      <div id="shop-scroll" class="nft-scroll-line"></div>
+
+      <div class="section-head"><h2>Fragment Gifts</h2></div>
+      <div id="fragment-scroll" class="nft-scroll-line"></div>
+
+      <div class="section-head"><h2>Paidsgame Rent</h2></div>
+      <div id="rent-scroll" class="nft-scroll-line"></div>
+
+      <div class="card glass" style="margin-top:10px;">
+        <div class="cat-title" style="margin-bottom:6px;">About Us</div>
+        <p class="small-note" style="margin-bottom:10px;">Paidsgame — powered by @Paidsmarkets. Verified NFT gift shop, Fragment gifts &amp; rentals.</p>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <a class="glass-btn full" href="https://t.me/Paidsmarkets" target="_blank" rel="noopener">@Paidsmarkets — Official Hub</a>
           <a class="glass-btn full" href="https://t.me/Joiwi" target="_blank" rel="noopener">@Joiwi — Community &amp; Ads</a>
@@ -208,22 +226,6 @@
           <a class="glass-btn full" href="https://t.me/paidsbank" target="_blank" rel="noopener">@paidsbank — Upcoming Vault</a>
         </div>
       </div>
-
-      <div class="section-head">
-        <h2>NFT Hub</h2>
-        <button id="openFullNftFromAllBtn" class="glass-btn" style="padding:5px 11px;font-size:11px;" type="button">View All</button>
-      </div>
-      <div class="card glass">
-        <div class="pill-row" style="margin-bottom:10px;">
-          <button class="pill-choice active" type="button" data-all-nft-section="buy">Buy Gift</button>
-          <button class="pill-choice" type="button" data-all-nft-section="rent">Rent Gift</button>
-          <button class="pill-choice" type="button" data-all-nft-section="fragment">Fragment Gift</button>
-        </div>
-        <div id="allNftHubGrid" class="nft-grid"></div>
-      </div>
-
-      <div class="section-head"><h2>Live Activity History</h2></div>
-      <div id="historyList"></div>
     </section>
 
     <!-- TAB 4: NEW YEAR -->
@@ -259,32 +261,24 @@
       <div class="section-head"><h2>Storage &amp; Inventory</h2></div>
 
       <div class="card glass">
+        <div class="cat-title" style="margin-bottom:6px;">Your Inventory</div>
+        <p class="small-note">Send any <strong>t.me/nft/...</strong> or <strong>fragment.com/gift/...</strong> link directly in <strong>@Paidsgame</strong> bot to auto-fetch it here (Name, Number, Model, Color &amp; Floor Price).</p>
+      </div>
+
+      <div id="storageList"></div>
+
+      <div class="card glass community-links" style="margin-top:10px;">
+        <a class="glass-btn" href="https://t.me/Joiwi" target="_blank" rel="noopener">Group: @Joiwi</a>
+        <a class="glass-btn" href="https://t.me/itspaids" target="_blank" rel="noopener">Channel: @itspaids</a>
+      </div>
+
+      <div class="card glass" style="margin-top:10px;">
         <div class="row-between" style="margin-bottom:6px;">
           <div class="cat-title">@paidsbank</div>
           <span class="badge-pending">Upcoming</span>
         </div>
         <div class="small-note">Integrated bank vault &amp; escrow coming soon.</div>
       </div>
-
-      <div class="card glass">
-        <div class="cat-title" style="margin-bottom:8px;">Add Gifts / List NFT</div>
-        <div class="form-group"><input id="storageUrlInput" class="glass-input" type="url" placeholder="https://t.me/nft/... or getgems.io/..." /></div>
-        <div class="row-between" style="gap:8px;margin-bottom:8px;">
-          <input id="storageModelInput" class="glass-input" type="text" placeholder="Model" />
-          <input id="storageColorInput" class="glass-input" type="text" placeholder="Background" />
-        </div>
-        <div class="row-between" style="gap:8px;margin-bottom:8px;">
-          <input id="storageSymbolInput" class="glass-input" type="text" placeholder="Symbol" />
-          <input id="storagePriceInput" class="glass-input" type="number" step="0.01" min="0" placeholder="Gram price (optional)" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">Optional small photo override (leave empty to auto-fetch)</label>
-          <input id="storagePhotoInput" class="glass-input" type="file" accept="image/*" />
-        </div>
-        <button id="addStorageBtn" class="glass-btn primary full" type="button">Add to Storage</button>
-      </div>
-
-      <div id="storageList"></div>
 
       <button id="supportDisturborBtn" class="glass-btn full" type="button" style="margin-top:8px;">Support @Disturbor</button>
     </section>
@@ -459,8 +453,6 @@
       <button id="submitWithdrawBtn" class="glass-btn primary full" type="button">Request Withdraw</button>
     </div>
   </div>
-    </div>
-  </div>
 
   <!-- Owner User History Drilldown Modal -->
   <div id="userHistoryModal" class="modal-backdrop">
@@ -470,6 +462,36 @@
         <button class="glass-btn modal-close" data-close-modal="userHistoryModal" type="button">×</button>
       </div>
       <div id="userHistoryList" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+
+  <!-- History Modal (opened from top-left History button) -->
+  <div id="historyModal" class="modal-backdrop">
+    <div class="modal-sheet glass-strong">
+      <div class="modal-head">
+        <h3>Activity History</h3>
+        <button class="glass-btn modal-close" data-close-modal="historyModal" type="button">×</button>
+      </div>
+      <div id="historyList" style="display:flex;flex-direction:column;gap:8px;max-height:65vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Try Game to Win Spin Modal -->
+  <div id="spinModal" class="modal-backdrop">
+    <div class="modal-sheet glass-strong spin-box">
+      <div class="modal-head">
+        <h3 id="spinItemTitle">Try Game to Win</h3>
+        <button class="glass-btn modal-close" data-close-modal="spinModal" type="button">×</button>
+      </div>
+      <p class="small-note">Win Chance: <strong id="spinChanceLabel">1%</strong></p>
+      <input type="range" id="spinChanceSlider" min="0.1" max="90" step="0.1" value="1" />
+      <p class="small-note" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
+        Cost: <strong id="spinCostLabel">0.05</strong>
+        <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5256103955196321628" style="pointer-events:none;"></span>
+      </p>
+      <button id="spinPlayBtn" class="glass-btn primary full" type="button">Spin to Win</button>
+      <button class="glass-btn full" data-close-modal="spinModal" type="button">Cancel</button>
     </div>
   </div>
 
