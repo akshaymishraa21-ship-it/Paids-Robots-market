@@ -1439,6 +1439,32 @@ async def _send_notice_to_all(message: Message, state: FSMContext):
     await status_msg.edit_text(f"✅ Notice broadcast complete!\nSent: <b>{sent}</b>\nFailed/Blocked: <b>{failed}</b>", parse_mode="HTML")
 
 
+
+@dp.callback_query(F.data.startswith("gw_reroll_"))
+async def handle_gw_creator_reroll(cb: CallbackQuery):
+    try:
+        gw_id = int(cb.data.split("_")[2])
+    except (ValueError, IndexError):
+        return await cb.answer("Invalid giveaway.", show_alert=True)
+    conn, cursor = get_db()
+    cursor.execute("SELECT creator_id, max_winners, winners_json, prize_text FROM miniapp_giveaways WHERE id=?", (gw_id,))
+    gw = cursor.fetchone()
+    conn.close()
+    if not gw:
+        return await cb.answer("Giveaway not found.", show_alert=True)
+    if not (is_admin(cb.from_user) or int(gw["creator_id"]) == cb.from_user.id):
+        return await cb.answer("Only the giveaway creator can reroll!", show_alert=True)
+    try:
+        prev_w = json.loads(gw["winners_json"] or "[]")
+    except Exception:
+        prev_w = []
+    from keep_alive import _pick_weighted_winners_for_gw
+    winners = await asyncio.to_thread(_pick_weighted_winners_for_gw, gw_id, int(gw["max_winners"]), prev_w)
+    if not winners:
+        return await cb.answer("No participants to reroll.", show_alert=True)
+    await cb.answer(f"New winner: {', '.join('@' + w for w in winners)}", show_alert=True)
+
+
 @dp.message(Command("start"))
 async def handle_start(message: Message):
     if message.from_user and not message.from_user.is_bot:
@@ -1669,6 +1695,10 @@ async def execute_buy_nft(call: CallbackQuery):
     conn.close()
     if not listing:
         return await call.message.edit_text("❌ Already sold or removed.")
+    seller_id = int(listing["user_id"])
+    seller_uname = listing["username"] or str(seller_id)
+    if seller_id == uid:
+        return await call.message.edit_text("❌ You already own this NFT.")
     price = round(float(listing["listing_price_gram"] or 0), 4)
     if price <= 0:
         return await call.message.edit_text("❌ Invalid listing price.")
@@ -1678,13 +1708,24 @@ async def execute_buy_nft(call: CallbackQuery):
             f"❌ Insufficient balance.\nBalance: <b>{new_bal:g}</b> {GRAM_CUSTOM_EMOJI}\nPrice: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}",
             parse_mode="HTML",
         )
+    # Automatically credit seller & transfer NFT ownership to buyer's inventory
+    _, seller_new_bal = atomic_adjust_gram_balance(seller_id, seller_uname, price)
     conn, cursor = get_db()
-    cursor.execute("UPDATE storage_items SET for_sale=0, status='sold', user_id=?, username=? WHERE id=?", (uid, uname, item_id))
+    cursor.execute("UPDATE storage_items SET for_sale=0, status='owned', user_id=?, username=? WHERE id=?", (uid, uname, item_id))
     conn.commit()
     conn.close()
-    log_history(uid, uname, "BUY_NFT", listing["title"], f"{price:g}")
+    log_history(uid, uname, "BUY_NFT", listing["title"], f"-{price:g}")
+    log_history(seller_id, seller_uname, "SOLD_NFT", f"{listing['title']} -> @{uname.lstrip('@')}", f"+{price:g}")
+    try:
+        await bot.send_message(
+            seller_id,
+            f"💰 <b>Your NFT Sold!</b>\nGift: <b>{html.escape(listing['title'])}</b>\nBuyer: @{html.escape(uname.lstrip('@'))}\nCredited: <b>+{price:g}</b> {GRAM_CUSTOM_EMOJI}\nNew Balance: <b>{seller_new_bal:g}</b> {GRAM_CUSTOM_EMOJI}",
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
     await call.message.edit_text(
-        f"✅ <b>Purchase Successful!</b>\nPaid: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}\nRemaining Balance: <b>{new_bal:g}</b> {GRAM_CUSTOM_EMOJI}",
+        f"✅ <b>Purchase Successful!</b>\nGift: <b>{html.escape(listing['title'])}</b> is now in your Inventory!\nPaid: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}\nRemaining Balance: <b>{new_bal:g}</b> {GRAM_CUSTOM_EMOJI}",
         parse_mode="HTML",
     )
     await call.answer("Purchased!")
@@ -1810,6 +1851,10 @@ async def main():
     async def _sync_external_markets():
         await asyncio.to_thread(sync_fragment_gifts_cache)
         await asyncio.to_thread(sync_marketapp_rent_cache)
+    from keep_alive import _auto_end_expired_giveaways
+    async def _check_gw_timers():
+        await asyncio.to_thread(_auto_end_expired_giveaways)
+    scheduler.add_job(_check_gw_timers, "interval", seconds=30)
     scheduler.add_job(_sync_external_markets, "interval", minutes=5)
     asyncio.create_task(_sync_external_markets())
     scheduler.add_job(daily_announcement, "cron", hour=12, minute=0)
