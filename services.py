@@ -411,8 +411,7 @@ def sync_fragment_gifts_cache(max_items: int = 500) -> dict:
                     })
         else:
             offset = 0
-            page_size = 60
-            for page in range(10):  # up to ~600 items
+            for page in range(35):  # up to ~2000+ items
                 if len(items) >= max_items:
                     break
                 url = "https://fragment.com/gifts" if offset == 0 else f"https://fragment.com/gifts?sort=price_asc&offset={offset}"
@@ -444,12 +443,23 @@ def sync_fragment_gifts_cache(max_items: int = 500) -> dict:
                     seen_ids.add(slug)
                     # Extract base collection/gift type from name (strip trailing #123)
                     base_col = re.sub(r"\s*#\d+$", "", name).strip() or "Fragment Gift"
+                    # Try pulling model/background hints from Fragment card subtitles if present
+                    sub_el = row.select_one(".tm-grid-item-desc, .item-desc, .tm-value-desc")
+                    model_val, bg_val = "", ""
+                    if sub_el:
+                        sub_txt = sub_el.get_text(" ", strip=True)
+                        mm = re.search(r"Model:\s*([^·|/]+)", sub_txt, re.I)
+                        bm = re.search(r"(?:Backdrop|Background):\s*([^·|/]+)", sub_txt, re.I)
+                        if mm:
+                            model_val = mm.group(1).strip()[:60]
+                        if bm:
+                            bg_val = bm.group(1).strip()[:60]
                     items.append({
                         "external_id": slug,
                         "name": name[:100],
                         "collection": base_col[:60],
-                        "model": "",
-                        "background": "",
+                        "model": model_val,
+                        "background": bg_val,
                         "symbol": "",
                         "image_url": (img_el.get("src", "") if img_el else "")[:400],
                         "price_ton": ton_p,
@@ -505,8 +515,12 @@ def sync_marketapp_rent_cache(limit: int = 200) -> dict:
 
     items = []
     try:
-        headers = {"Authorization": token, "Accept": "application/json"}
+        headers = {"Authorization": token, "Accept": "application/json", "User-Agent": BROWSER_HEADERS["User-Agent"]}
         r = requests.get(api_url, headers=headers, timeout=15)
+        if r.status_code in (401, 403) and not token.lower().startswith("bearer "):
+            r2 = requests.get(api_url, headers={**headers, "Authorization": f"Bearer {token}"}, timeout=15)
+            if r2.ok:
+                r = r2
         print(f"[MARKETAPP_RENT] GET {api_url} -> HTTP {r.status_code} | body[:300]={r.text[:300]}", flush=True)
         if not r.ok:
             return {"ok": False, "synced": 0, "error": f"MarketApp HTTP {r.status_code}: {r.text[:160]}"}
