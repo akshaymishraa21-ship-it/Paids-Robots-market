@@ -1104,12 +1104,32 @@ def api_history_for_user(target_uid: int):
     if not _is_owner(user):
         return jsonify({"ok": False, "error": "Owner only"}), 403
     conn, cursor = get_db()
-    cursor.execute("SELECT * FROM activity_history WHERE user_id=? ORDER BY id DESC LIMIT 100", (target_uid,))
+    cursor.execute("SELECT * FROM activity_history WHERE user_id=? ORDER BY id DESC LIMIT 200", (target_uid,))
     rows = cursor.fetchall()
+    cursor.execute("SELECT tx_hash, sender_wallet, amount_ton, amount_gram, verified_at FROM processed_txs WHERE user_id=? ORDER BY verified_at DESC LIMIT 50", (target_uid,))
+    tx_rows = cursor.fetchall()
+    cursor.execute("SELECT username, wallet_address, gram_balance, tickets FROM user_wallets WHERE user_id=?", (target_uid,))
+    w_row = cursor.fetchone()
     conn.close()
     return jsonify({
         "ok": True,
         "user_id": target_uid,
+        "profile": {
+            "username": (w_row["username"] if w_row else "") or str(target_uid),
+            "connected_wallet": (w_row["wallet_address"] if w_row else "") or "",
+            "gram_balance": round(float(w_row["gram_balance"] or 0), 4) if w_row else 0.0,
+            "tickets": int(w_row["tickets"] or 0) if w_row else 0,
+        },
+        "deposits": [
+            {
+                "tx_hash": t["tx_hash"],
+                "sender_wallet": t["sender_wallet"] or "unknown",
+                "amount_ton": float(t["amount_ton"] or 0),
+                "amount_gram": float(t["amount_gram"] or 0),
+                "verified_at": str(t["verified_at"] or "")[:19].replace("T", " "),
+            }
+            for t in tx_rows
+        ],
         "items": [
             {
                 "id": r["id"],
@@ -1117,7 +1137,7 @@ def api_history_for_user(target_uid: int):
                 "action": r["action"],
                 "details": r["details"],
                 "amount_label": r["amount_label"],
-                "created_at": r["created_at"][:19].replace("T", " "),
+                "created_at": str(r["created_at"] or "")[:19].replace("T", " "),
             }
             for r in rows
         ],
