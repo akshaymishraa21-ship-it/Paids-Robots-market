@@ -593,3 +593,104 @@ html, body {
   text-align: center;
   text-decoration: none;
 }
+
+/* === v5: Gift Tab, 3 Mode Pills, Big NFT Type Emojis, Earn Grams Fullscreen & Storage Bar Rule === */
+body.on-storage .top-bar {
+  display: none !important;
+}
+
+.gift-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gift-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.gift-mode-btn.active {
+  background: rgba(76, 157, 255, 0.28);
+  border-color: rgba(155, 210, 255, 0.62);
+  color: #fff;
+}
+
+.nft-type-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 2px 12px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nft-type-chip {
+  flex: 0 0 auto;
+  min-width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.nft-type-chip.active {
+  background: rgba(76, 157, 255, 0.34);
+  border-color: rgba(155, 210, 255, 0.72);
+}
+
+.nft-type-emoji {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.earn-fullscreen {
+  width: 100%;
+  height: 100%;
+  max-width: 560px;
+  max-height: 100vh;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 22px;
+}
+
+.earn-big-emoji {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 72px;
+}
