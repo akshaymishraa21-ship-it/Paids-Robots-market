@@ -663,22 +663,72 @@ def api_fragment_gifts():
     model_q = (request.args.get("model") or "").strip().lower()
     bg_q = (request.args.get("background") or "").strip().lower()
     sym_q = (request.args.get("symbol") or "").strip().lower()
+    try:
+        offset = max(0, int(request.args.get("offset", "0")))
+    except ValueError:
+        offset = 0
+    try:
+        limit = max(1, min(200, int(request.args.get("limit", "40"))))
+    except ValueError:
+        limit = 40
     conn, cursor = get_db()
-    cursor.execute("SELECT * FROM fragment_gifts WHERE available=1 ORDER BY updated_at DESC LIMIT 120")
+    cursor.execute("SELECT * FROM fragment_gifts WHERE available=1 ORDER BY price_gram ASC, updated_at DESC LIMIT 1000")
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
     out = []
     for r in rows:
-        if q and q not in (r.get("name") or "").lower() and q != (r.get("external_id") or "").lower():
+        hay = f"{r.get('name','')} {r.get('collection','')} {r.get('external_id','')}".lower()
+        if q and q not in hay:
             continue
-        if model_q and model_q not in (r.get("model") or "").lower():
+        if model_q and model_q not in (r.get("model") or "").lower() and model_q not in (r.get("collection") or "").lower() and model_q not in (r.get("name") or "").lower():
             continue
         if bg_q and bg_q not in (r.get("background") or "").lower():
             continue
         if sym_q and sym_q not in (r.get("symbol") or "").lower():
             continue
         out.append(r)
-    return jsonify({"ok": True, "items": out})
+    total = len(out)
+    page_items = out[offset : offset + limit]
+    return jsonify({"ok": True, "items": page_items, "total": total, "has_more": (offset + limit) < total})
+
+
+@app.route("/api/nft-filters", methods=["GET"])
+def api_nft_filters():
+    """Returns dynamic Model / Gift Type / Backdrop filter counts across Market, Fragment & Rent."""
+    import re as _re
+    counts = {}
+
+    def _bump(label: str):
+        clean = (label or "").strip()
+        if not clean or clean.lower() in ("unknown", "fragment gift", "paidsgame rent", "telegram gift", "marketapp rent"):
+            return
+        counts[clean] = counts.get(clean, 0) + 1
+
+    conn, cursor = get_db()
+    total_all = 0
+    for tbl, cols in (
+        ("storage_items", "SELECT title, collection_name, model_name, background_name FROM storage_items WHERE for_sale=1"),
+        ("fragment_gifts", "SELECT name, collection, model, background FROM fragment_gifts WHERE available=1"),
+        ("rent_nfts", "SELECT name, collection, model, background FROM rent_nfts WHERE available=1"),
+    ):
+        try:
+            cursor.execute(cols)
+            for r in cursor.fetchall():
+                total_all += 1
+                rd = dict(r)
+                nm = rd.get("name") or rd.get("title") or ""
+                base = _re.sub(r"\s*#\d+$", "", nm).strip()
+                col = rd.get("collection") or rd.get("collection_name") or ""
+                mod = rd.get("model") or rd.get("model_name") or ""
+                bg = rd.get("background") or rd.get("background_name") or ""
+                _bump(mod or col or base)
+                if bg:
+                    _bump(bg)
+        except Exception:
+            pass
+    conn.close()
+    filters = [{"label": k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:35]]
+    return jsonify({"ok": True, "total": total_all, "filters": filters})
 
 
 @app.route("/api/fragment/buy", methods=["POST"])
@@ -798,16 +848,32 @@ def api_spin_play():
 
     won = random.uniform(0, 100) <= chance_pct
     if won:
+        conn, cursor = get_db()
+        cursor.execute(
+            "INSERT INTO market_orders (user_id, username, category, item_title, quantity, unit_price_gram, total_gram, recipient, delivery_details, status, created_at) "
+            "VALUES (?, ?, 'spin_win', ?, 1, ?, ?, ?, ?, 'pending', ?)",
+            (uid, uname, title, cost, cost, uname, f"chance={chance_pct:.1f}%", datetime.utcnow().isoformat()),
+        )
+        order_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
         log_history(uid, uname, "SPIN_WIN", f"Won {title} ({chance_pct:.1f}%)", f"-{cost:g}")
-        _log_to_paidhat(f"🎉 <b>Spin WIN!</b>\nUser: @{uname.lstrip('@')}\nPrize: <b>{title}</b> ({chance_pct:.1f}%)\nPaid: <b>{cost:g}</b>")
+        _log_to_paidhat(f"🎉 <b>Spin WIN (#{order_id})!</b>\nUser: @{uname.lstrip('@')}\nPrize: <b>{title}</b> ({chance_pct:.1f}%)\nPaid: <b>{cost:g}</b>")
         if BOT_TOKEN:
             try:
+                win_markup = json.dumps({
+                    "inline_keyboard": [[
+                        {"text": "✅ Mark Sent", "callback_data": f"ord_done_{order_id}"},
+                        {"text": "❌ Refund", "callback_data": f"ord_refund_{order_id}"},
+                    ]]
+                })
                 requests.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
                     data={
                         "chat_id": OWNER_ID,
-                        "text": f"🎉 <b>Spin WIN Alert</b>\nUser: @{uname.lstrip('@')} (<code>{uid}</code>)\nPrize: <b>{title}</b>\nChance: {chance_pct:.1f}% | Cost: {cost:g}",
+                        "text": f"🎉 <b>Spin WIN Order #{order_id}</b>\nUser: @{uname.lstrip('@')} (<code>{uid}</code>)\nPrize: <b>{title}</b>\nChance: {chance_pct:.1f}% | Cost: {cost:g}",
                         "parse_mode": "HTML",
+                        "reply_markup": win_markup,
                     },
                     timeout=5,
                 )
@@ -895,8 +961,8 @@ def api_rent_order():
         try:
             markup = json.dumps({
                 "inline_keyboard": [[
-                    {"text": "✅ Mark Sent", "callback_data": f"ord_done_{order_id}"},
-                    {"text": "❌ Refund", "callback_data": f"ord_refund_{order_id}"},
+                    {"text": "✅ Mark Completed", "callback_data": f"ord_done_{order_id}"},
+                    {"text": "❌ Failed (Refund)", "callback_data": f"ord_refund_{order_id}"},
                 ]]
             })
             requests.post(
