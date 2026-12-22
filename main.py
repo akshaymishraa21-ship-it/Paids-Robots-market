@@ -507,8 +507,8 @@ async def cmd_rain(message: Message):
         stars_each = float(parts[2])
     except ValueError:
         return await message.reply("Usage: `/rain <users> <stars>` (numbers only)", parse_mode="Markdown")
-    if stars_each <= 0:
-        return await message.reply("Stars amount must be greater than zero.")
+    if stars_each < 50 or int(stars_each) != stars_each or int(stars_each) % 50 != 0:
+        return await message.reply("Stars amount must be a multiple of 50 (50, 100, 150, 200, 250...).")
 
     demo_on = get_setting("demo_mode", "0") == "1"
     conn, cursor = get_db()
@@ -579,8 +579,8 @@ async def cmd_airdrop(message: Message):
         stars_each = float(parts[2])
     except ValueError:
         return await message.reply("Usage: `/airdrop <users> <stars>` (numbers only)", parse_mode="Markdown")
-    if stars_each <= 0:
-        return await message.reply("Stars amount must be greater than zero.")
+    if stars_each < 50 or int(stars_each) != stars_each or int(stars_each) % 50 != 0:
+        return await message.reply("Stars amount must be a multiple of 50 (50, 100, 150, 200, 250...).")
 
     is_demo = 1 if get_setting("demo_mode", "0") == "1" else 0
     total_needed = round(count * stars_each, 2)
@@ -1544,6 +1544,38 @@ async def handle_start(message: Message):
                     pass
         return
 
+    if len(args) > 1 and args[1].startswith("ref_"):
+        try:
+            ref_id = int(args[1].replace("ref_", "", 1))
+        except ValueError:
+            ref_id = 0
+        uid = message.from_user.id
+        uname = message.from_user.username or message.from_user.first_name or str(uid)
+        if ref_id and ref_id != uid:
+            try:
+                cr, curr = get_db()
+                curr.execute("SELECT referred_by FROM user_wallets WHERE user_id=?", (uid,))
+                erow = curr.fetchone()
+                already_ref = erow and erow["referred_by"]
+                if not already_ref:
+                    curr.execute("UPDATE user_wallets SET referred_by=? WHERE user_id=?", (ref_id, uid))
+                    cr.commit()
+                cr.close()
+                if not already_ref:
+                    bonus_gram = 0.5
+                    atomic_adjust_gram_balance(ref_id, "", bonus_gram)
+                    log_history(ref_id, "", "referral bonus", f"@{uname.lstrip('@')} joined via link", f"+{bonus_gram:g}")
+                    try:
+                        await bot.send_message(
+                            ref_id,
+                            f"🎁 <b>Bonus added!</b> @{html.escape(uname.lstrip('@'))} started the bot from your link (+<b>{bonus_gram:g}</b> <tg-emoji emoji-id=\"5310175153911541848\">💎</tg-emoji>).",
+                            parse_mode="HTML",
+                        )
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
     if len(args) > 1 and args[1] == "claim":
         conn, cursor = get_db()
         cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (message.from_user.id,))
@@ -1572,14 +1604,14 @@ class SellNFTState(StatesGroup):
     waiting_price = State()
 
 
-@dp.message(F.text.regexp(r"(https?://(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)"))
+@dp.message(F.text.regexp(r"((?:https?://)?(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)"))
 async def handle_nft_link_autofetch(message: Message):
     if message.chat.type != "private":
         return
     if is_under_maintenance(message.from_user):
         return await message.reply("Under construction. Please try again later.")
     import re as _re
-    m = _re.search(r"(https?://(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)", message.text or "")
+    m = _re.search(r"((?:https?://)?(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)", message.text or "")
     if not m:
         return
     link = m.group(1)
@@ -1591,10 +1623,11 @@ async def handle_nft_link_autofetch(message: Message):
     uname = message.from_user.username or message.from_user.first_name or ""
     conn, cursor = get_db()
     cursor.execute(
-        "INSERT INTO storage_items (user_id, username, gift_url, title, number, model_name, color_name, background_name, floor_gram, preview_image, listing_price_gram, for_sale, verified, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, 0, 1, 'stored', ?)",
+        "INSERT INTO storage_items (user_id, username, gift_url, title, number, collection_name, model_name, color_name, background_name, floor_gram, preview_image, listing_price_gram, for_sale, verified, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, 0, 1, 'stored', ?)",
         (
             uid, uname, info["link"], info["name"], info.get("number", ""),
+            info.get("collection", "Telegram Gift"),
             info.get("model", "Unknown"), info.get("color", "Unknown"), info.get("color", "Unknown"),
             float(info.get("floor_gram", 0.0)), info.get("image_url", ""), datetime.utcnow().isoformat(),
         ),
