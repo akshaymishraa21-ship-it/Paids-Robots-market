@@ -832,7 +832,7 @@
     showToast("NFT loaded as giveaway prize! Add groups and launch.");
   };
 
-  $("addStorageBtn").addEventListener("click", async () => {
+  $("addStorageBtn")?.addEventListener("click", async () => {
     const gift_url = $("storageUrlInput").value.trim();
     if (!gift_url) return showToast("Paste NFT/gift link");
     const { data } = await api("/api/storage", {
@@ -854,7 +854,7 @@
     } else showToast(data.error || "Failed");
   });
 
-  $("supportDisturborBtn").addEventListener("click", () => {
+  $("supportDisturborBtn")?.addEventListener("click", () => {
     const url = "https://t.me/disturbor";
     if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
   });
