@@ -33,7 +33,7 @@ html, body {
   min-height: 100vh;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   color: var(--text-primary);
-  background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 44%, var(--bg-bottom-a) 78%, var(--bg-bottom-b) 100%) fixed;
+  background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 44%, var(--bg-bottom-a) 78%, var(--bg-bottom-b) 100%);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -41,16 +41,17 @@ html, body {
 .glass {
   position: relative;
   background: var(--glass-bg);
-  backdrop-filter: blur(30px) saturate(195%);
-  -webkit-backdrop-filter: blur(30px) saturate(195%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(15, 24, 42, 0.88);
   border: 1px solid var(--glass-border);
   box-shadow: inset 0 1px 0 0 var(--glass-specular), 0 8px 26px rgba(0, 0, 0, 0.28);
 }
 
 .glass-strong {
   background: var(--glass-bg-strong);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.36), 0 18px 46px rgba(0, 0, 0, 0.5);
 }
@@ -64,8 +65,8 @@ html, body {
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 6px 18px rgba(0, 0, 0, 0.22);
   color: #ffffff;
   font-size: 13.5px;
@@ -697,18 +698,31 @@ body.on-storage .top-bar {
 
 /* === iOS Smooth Finishing & v6 Upgrades === */
 html, body {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
 }
-.glass, .glass-strong {
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  backdrop-filter: blur(12px) saturate(150%);
+.glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(15, 24, 42, 0.88);
+}
+.glass-strong, .top-bar.glass, .bottom-nav.glass {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  background: rgba(13, 21, 38, 0.90);
 }
 .tab-panel {
-  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  height: auto;
+  overflow: visible;
+  touch-action: pan-y;
+  transition: opacity 0.18s ease;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 .bottom-nav {
   left: 50% !important;
@@ -990,26 +1004,92 @@ body.on-storage .top-bar { display: none !important; }
   z-index: 99999 !important;
 }
 
-/* === v8: Storage 2-Column Grid (2 per row) === */
+/* === v9: Storage 2-Column Market Gift Grid === */
 #storageList.storage-grid {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 10px !important;
+  width: 100% !important;
   align-items: stretch !important;
 }
 #storageList.storage-grid .storage-empty {
   grid-column: 1 / -1 !important;
 }
+#storageList.storage-grid .storage-card,
 #storageList.storage-grid .card {
-  margin-bottom: 0 !important;
+  margin: 0 !important;
   padding: 10px !important;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(15, 24, 42, 0.92) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  background: rgba(18, 28, 48, 0.92) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+#storageList.storage-grid .nft-img-wrap {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  background: rgba(255, 255, 255, 0.05) !important;
 }
 #storageList.storage-grid img {
-  width: 100%;
+  width: 100% !important;
+  height: 100% !important;
   aspect-ratio: 1 / 1;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: 14px;
+  display: block;
+}
+.storage-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.storage-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-card-meta {
+  font-size: 11px;
+  color: rgba(215, 228, 255, 0.72);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.storage-card-price {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5eb0ff;
+  margin-top: 2px;
+}
+.storage-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: auto;
+}
+.storage-card-actions .glass-btn {
+  width: 100%;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: 12px !important;
+  white-space: nowrap;
+  justify-content: center;
 }
