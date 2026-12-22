@@ -138,7 +138,7 @@ EMBEDDED_ICON_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAABJsklEQVR
 def serve_embedded_icon_png():
     raw = base64.b64decode(EMBEDDED_ICON_PNG_B64)
     resp = Response(raw, mimetype="image/png")
-    resp.headers["Cache-Control"] = "public, max-age=86400"
+    resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
     return resp
 
 
@@ -1325,7 +1325,7 @@ def api_history():
     user = _get_auth_user()
     is_owner = _is_owner(user)
     conn, cursor = get_db()
-    cursor.execute("SELECT * FROM activity_history ORDER BY id DESC LIMIT 40")
+    cursor.execute("SELECT * FROM activity_history ORDER BY id DESC LIMIT 100")
     rows = cursor.fetchall()
     conn.close()
     items = []
@@ -1642,6 +1642,8 @@ def api_reroll_giveaway(gw_id: int):
 @app.route("/api/giveaways", methods=["GET"])
 def api_list_giveaways():
     _auto_end_expired_giveaways()
+    auth_u = _get_auth_user()
+    auth_uid = int(auth_u["id"]) if auth_u else 0
     conn, cursor = get_db()
     include_ended = request.args.get("include_ended", "0") == "1"
     if include_ended:
@@ -1653,11 +1655,18 @@ def api_list_giveaways():
     for row in rows:
         cursor.execute("SELECT COUNT(*) AS cnt FROM miniapp_giveaway_entries WHERE giveaway_id=?", (row["id"],))
         cnt = cursor.fetchone()["cnt"]
+        user_joined = False
+        if auth_uid:
+            cursor.execute("SELECT 1 FROM miniapp_giveaway_entries WHERE giveaway_id=? AND user_id=?", (row["id"], auth_uid))
+            user_joined = bool(cursor.fetchone())
+        host_val = (row["hosted_by"] or row["creator_username"] or "user").lstrip("@")
         items.append(
             {
                 "id": row["id"],
                 "creator_username": row["creator_username"],
                 "hosted_by": row["hosted_by"] or row["creator_username"],
+                "host_label": f"Giveaway hosted by @{host_val}",
+                "user_joined": user_joined,
                 "target_chats": json.loads(row["target_chats"]),
                 "prize_text": row["prize_text"],
                 "duration_minutes": row["duration_minutes"],
@@ -1688,10 +1697,65 @@ def api_create_giveaway():
     if not prize_text:
         return jsonify({"ok": False, "error": "Prize description is required"}), 400
     try:
-        duration_minutes = max(5, min(10080, int(data.get("duration_minutes", 60))))
+        duration_minutes = max(1, min(43200, int(data.get("duration_minutes", 60))))
         max_winners = max(1, min(50, int(data.get("max_winners", 1))))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Invalid duration or winners"}), 400
+
+    # Strict Hoster Verification: creator themselves OR a group/channel where BOTH bot and creator are admins
+    creator_uid = int(user["id"])
+    creator_uname = (user.get("username") or "").strip().lstrip("@").lower()
+    host_clean = hosted_by.lstrip("@").strip()
+    if BOT_TOKEN and host_clean and host_clean.lower() not in (creator_uname, str(creator_uid)):
+        try:
+            bot_me = requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe", timeout=4).json()
+            bot_id = int(bot_me.get("result", {}).get("id", 0))
+            chat_ref = host_clean if host_clean.startswith("-") or host_clean.isdigit() else f"@{host_clean}"
+            u_mem = requests.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
+                params={"chat_id": chat_ref, "user_id": creator_uid},
+                timeout=4,
+            ).json()
+            u_status = u_mem.get("result", {}).get("status", "") if u_mem.get("ok") else ""
+            b_mem = requests.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
+                params={"chat_id": chat_ref, "user_id": bot_id},
+                timeout=4,
+            ).json()
+            b_status = b_mem.get("result", {}).get("status", "") if b_mem.get("ok") else ""
+            if u_status not in ("administrator", "creator") or b_status not in ("administrator", "creator"):
+                return jsonify({
+                    "ok": False,
+                    "error": f"Hoster @{host_clean} is not allowed. You can only host as yourself or a group/channel where both you and the bot are admins.",
+                }), 403
+        except Exception:
+            return jsonify({"ok": False, "error": "Could not verify hoster admin permissions. Make sure both you and the bot are admins."}), 403
+
+    # Verify creator & bot are admins in target chats too
+    if BOT_TOKEN:
+        try:
+            bot_me = requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe", timeout=4).json()
+            bot_id = int(bot_me.get("result", {}).get("id", 0))
+            for tc in target_chats:
+                chat_ref = tc if str(tc).startswith("-") or str(tc).isdigit() else f"@{str(tc).lstrip('@')}"
+                u_mem = requests.get(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
+                    params={"chat_id": chat_ref, "user_id": creator_uid},
+                    timeout=4,
+                ).json()
+                u_status = u_mem.get("result", {}).get("status", "") if u_mem.get("ok") else ""
+                b_mem = requests.get(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
+                    params={"chat_id": chat_ref, "user_id": bot_id},
+                    timeout=4,
+                ).json()
+                b_status = b_mem.get("result", {}).get("status", "") if b_mem.get("ok") else ""
+                if u_status not in ("administrator", "creator"):
+                    return jsonify({"ok": False, "error": f"You must be an admin in {tc} to launch a giveaway there."}), 403
+                if b_status not in ("administrator", "creator"):
+                    return jsonify({"ok": False, "error": f"Bot must be an admin in {tc} first."}), 403
+        except Exception:
+            pass
     photo_data = (data.get("photo_data") or "")[:4_000_000]
     use_ai_banner = 0 if photo_data else 1
     end_time = (datetime.utcnow() + timedelta(minutes=duration_minutes)).isoformat()
@@ -1947,3 +2011,123 @@ def run():
 def keep_alive():
     t = Thread(target=run, daemon=True)
     t.start()
+
+
+@app.route("/api/rent/my", methods=["GET"])
+def api_my_rented():
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    conn, cursor = get_db()
+    cursor.execute(
+        "SELECT id, item_title, details, total_gram, status, created_at FROM market_orders "
+        "WHERE user_id=? AND category='rent' ORDER BY id DESC LIMIT 50",
+        (uid,),
+    )
+    rows = cursor.fetchall()
+    cursor.execute(
+        "SELECT external_id, item_title, status, ton_connect_link, created_at FROM nft_connect_requests "
+        "WHERE user_id=? ORDER BY id DESC LIMIT 50",
+        (uid,),
+    )
+    req_rows = cursor.fetchall()
+    conn.close()
+    req_map = {str(r["external_id"] or r["item_title"]): dict(r) for r in req_rows}
+    items = []
+    for r in rows:
+        d = dict(r)
+        key = str(d.get("item_title") or "")
+        req = req_map.get(key)
+        d["connect_status"] = req["status"] if req else ""
+        items.append(d)
+    return jsonify({"ok": True, "items": items})
+
+
+@app.route("/api/rent/connect-request", methods=["POST"])
+def api_rent_connect_request():
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    item_title = (data.get("item_title") or "").strip()[:120]
+    external_id = (data.get("external_id") or "").strip()[:120]
+    ton_link = (data.get("ton_connect_link") or "").strip()[:600]
+    if not item_title or not ton_link:
+        return jsonify({"ok": False, "error": "Item title and TON Connect link are required."}), 400
+    uid = int(user["id"])
+    uname = user.get("username") or user.get("first_name") or str(uid)
+    now_iso = datetime.utcnow().isoformat()
+    conn, cursor = get_db()
+    cursor.execute(
+        "INSERT INTO nft_connect_requests (user_id, username, item_title, external_id, ton_connect_link, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+        (uid, uname, item_title, external_id, ton_link, now_iso),
+    )
+    req_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    log_history(uid, uname, "rent_connect", item_title, "pending")
+    if BOT_TOKEN and OWNER_ID:
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": OWNER_ID,
+                    "text": (
+                        f"🔗 <b>New NFT Connect Request #{req_id}</b>\n"
+                        f"User: @{uname.lstrip('@')} (<code>{uid}</code>)\n"
+                        f"NFT: <b>{item_title}</b>\n"
+                        f"TON Connect Link:\n<code>{ton_link}</code>"
+                    ),
+                    "parse_mode": "HTML",
+                },
+                timeout=6,
+            )
+        except Exception:
+            pass
+    return jsonify({"ok": True, "id": req_id, "message": "Connect request sent to owner!"})
+
+
+@app.route("/api/owner/requests", methods=["GET"])
+def api_owner_requests():
+    user = _get_auth_user()
+    if not _is_owner(user):
+        return jsonify({"ok": False, "error": "Owner only"}), 403
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM nft_connect_requests ORDER BY id DESC LIMIT 100")
+    rows = [dict(r) for r in cursor.fetchall()]
+    cursor.execute("SELECT id, user_id, username, amount_gram, wallet_address, status, created_at FROM withdraw_requests WHERE status='pending' ORDER BY id DESC LIMIT 50")
+    withdraws = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "connect_requests": rows, "withdraw_requests": withdraws})
+
+
+@app.route("/api/owner/requests/<int:req_id>/resolve", methods=["POST"])
+def api_owner_resolve_request(req_id: int):
+    user = _get_auth_user()
+    if not _is_owner(user):
+        return jsonify({"ok": False, "error": "Owner only"}), 403
+    data = request.get_json(silent=True) or {}
+    new_status = "approved" if data.get("action") == "approve" else "rejected"
+    conn, cursor = get_db()
+    cursor.execute("UPDATE nft_connect_requests SET status=? WHERE id=?", (new_status, req_id))
+    cursor.execute("SELECT user_id, item_title FROM nft_connect_requests WHERE id=?", (req_id,))
+    row = cursor.fetchone()
+    conn.commit()
+    conn.close()
+    if row and BOT_TOKEN:
+        try:
+            msg = (
+                f"✅ Your connect request for <b>{row['item_title']}</b> was approved!"
+                if new_status == "approved"
+                else f"❌ Your connect request for <b>{row['item_title']}</b> was rejected."
+            )
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data={"chat_id": int(row["user_id"]), "text": msg, "parse_mode": "HTML"},
+                timeout=5,
+            )
+        except Exception:
+            pass
+    return jsonify({"ok": True, "status": new_status})
