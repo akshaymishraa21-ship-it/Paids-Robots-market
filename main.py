@@ -279,13 +279,88 @@ async def cmd_demo(message: Message):
     await message.reply(f"🧪 <b>Demo Mode {'ON' if new_val else 'OFF'}</b>", parse_mode="HTML")
 
 
-# --- WITHDRAW CONFIRM / REJECT CALLBACKS (OWNER ONLY) ---
+# --- WITHDRAW CHECK / USER YES-NO / FINAL OWNER ACCEPT OR REJECT ---
+@dp.callback_query(F.data.startswith("wd_user_"))
+async def handle_withdraw_user_cb(cb: CallbackQuery):
+    parts = cb.data.split("_")
+    decision = parts[2]  # yes / no
+    req_id = int(parts[3])
+    conn, cursor = get_db()
+    cursor.execute("SELECT * FROM withdraw_requests WHERE id=?", (req_id,))
+    req = cursor.fetchone()
+    if not req:
+        conn.close()
+        return await cb.answer("Request not found.", show_alert=True)
+    if cb.from_user.id != int(req["user_id"]):
+        conn.close()
+        return await cb.answer("This confirmation is not for you.", show_alert=True)
+    if req["status"] not in ("pending", "checking"):
+        conn.close()
+        return await cb.answer(f"Already {req['status']}.", show_alert=True)
+
+    amt = float(req["amount_gram"])
+    wallet = req["wallet_address"]
+    uname = (req["username"] or str(req["user_id"])).lstrip("@")
+
+    if decision == "yes":
+        cursor.execute("UPDATE withdraw_requests SET status='user_confirmed' WHERE id=?", (req_id,))
+        conn.commit()
+        conn.close()
+        log_history(int(req["user_id"]), uname, "withdraw user confirmed", f"-> {wallet[:20]}...", f"{amt:g}")
+        await cb.message.edit_text(
+            f"✅ Confirmed! Your withdrawal request (#{req_id}) for <b>{amt:g}</b> to <code>{wallet}</code> has been sent to the owner for final payment.",
+            parse_mode="HTML",
+            reply_markup=None,
+        )
+        final_kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Yes (Mark Paid)", callback_data=f"wd_confirm_{req_id}"),
+            InlineKeyboardButton(text="❌ Reject", callback_data=f"wd_reject_{req_id}"),
+        ]])
+        try:
+            await bot.send_message(
+                OWNER_ID,
+                f"✅ <b>User Confirmed Withdraw #{req_id}!</b>\n"
+                f"User: @{uname} (<code>{req['user_id']}</code>)\n"
+                f"Amount: <b>{amt:g}</b>\n"
+                f"Wallet: <code>{wallet}</code>\n\n"
+                f"Tap <b>Yes (Mark Paid)</b> after you pay, or <b>Reject</b> to refund.",
+                parse_mode="HTML",
+                reply_markup=final_kb,
+            )
+        except Exception:
+            pass
+        await cb.answer("Confirmed!")
+    else:
+        cursor.execute(
+            "UPDATE withdraw_requests SET status='rejected', confirmed_at=? WHERE id=?",
+            (datetime.utcnow().isoformat(), req_id),
+        )
+        conn.commit()
+        conn.close()
+        atomic_adjust_gram_balance(int(req["user_id"]), uname, amt)
+        log_history(int(req["user_id"]), uname, "withdraw cancelled by user", "Refunded to balance", f"+{amt:g}")
+        await cb.message.edit_text(
+            f"❌ Withdrawal cancelled. Your funds (<b>{amt:g}</b>) are still in the bot.",
+            parse_mode="HTML",
+            reply_markup=None,
+        )
+        try:
+            await bot.send_message(
+                OWNER_ID,
+                f"❌ User @{uname} tapped <b>No</b> on Withdraw #{req_id} ({amt:g}). Funds refunded to their bot balance.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        await cb.answer("Cancelled & refunded.")
+
+
 @dp.callback_query(F.data.startswith("wd_"))
 async def handle_withdraw_cb(cb: CallbackQuery):
     if not is_admin(cb.from_user):
         return await cb.answer("Owner only!", show_alert=True)
     parts = cb.data.split("_")
-    action = parts[1]  # confirm / reject
+    action = parts[1]  # check / confirm / reject
     req_id = int(parts[2])
     conn, cursor = get_db()
     cursor.execute("SELECT * FROM withdraw_requests WHERE id=?", (req_id,))
@@ -293,55 +368,82 @@ async def handle_withdraw_cb(cb: CallbackQuery):
     if not req:
         conn.close()
         return await cb.answer("Request not found", show_alert=True)
-    if req["status"] != "pending":
+    if req["status"] in ("confirmed", "rejected"):
         conn.close()
         return await cb.answer(f"Already {req['status']}", show_alert=True)
-    if action == "confirm":
+
+    amt = float(req["amount_gram"])
+    wallet = req["wallet_address"]
+    uid = int(req["user_id"])
+    uname = (req["username"] or str(uid)).lstrip("@")
+
+    if action == "check":
+        cursor.execute("UPDATE withdraw_requests SET status='checking' WHERE id=?", (req_id,))
+        conn.commit()
+        conn.close()
+        user_kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Yes", callback_data=f"wd_user_yes_{req_id}"),
+            InlineKeyboardButton(text="❌ No", callback_data=f"wd_user_no_{req_id}"),
+        ]])
+        try:
+            await bot.send_message(
+                uid,
+                f"🔍 <b>Confirm Withdrawal #{req_id}</b>\n\n"
+                f"Are you sure you want to send <b>{amt:g}</b> to this wallet address?\n"
+                f"<code>{wallet}</code>",
+                parse_mode="HTML",
+                reply_markup=user_kb,
+            )
+            await cb.message.edit_text(
+                (cb.message.text or "") + "\n\n🔍 Sent confirmation check DM to user. Waiting for Yes/No...",
+                reply_markup=cb.message.reply_markup,
+            )
+            await cb.answer("Check message sent to user!")
+        except Exception:
+            await cb.answer("Could not DM user (bot not started/blocked).", show_alert=True)
+    elif action == "confirm":
         cursor.execute(
             "UPDATE withdraw_requests SET status='confirmed', confirmed_at=? WHERE id=?",
             (datetime.utcnow().isoformat(), req_id),
         )
         conn.commit()
         conn.close()
-        log_history(int(req["user_id"]), req["username"] or "", "withdraw confirmed", f"-> {req['wallet_address'][:20]}...", f"{float(req['amount_gram']):.4f} gram")
+        log_history(uid, uname, "withdraw confirmed", f"-> {wallet[:20]}...", f"{amt:.4f}")
         await log_to_paidhat(
             f"✅ <b>Withdraw Confirmed (#{req_id})</b>\n"
-            f"User: @{(req['username'] or str(req['user_id'])).lstrip('@')}\n"
-            f"Amount: <b>{float(req['amount_gram']):.4f} gram</b>\n"
-            f"Wallet: <code>{req['wallet_address']}</code>"
+            f"User: @{uname}\n"
+            f"Amount: <b>{amt:.4f}</b>\n"
+            f"Wallet: <code>{wallet}</code>"
         )
         try:
             await bot.send_message(
-                int(req["user_id"]),
-                f"✅ <b>Your withdraw of {float(req['amount_gram']):.4f} gram is confirmed and sent!</b>\nWallet: <code>{req['wallet_address']}</code>",
+                uid,
+                f"✅ <b>Your withdraw of {amt:g} is confirmed and sent!</b>\nWallet: <code>{wallet}</code>",
                 parse_mode="HTML",
             )
         except Exception:
             pass
-        await cb.message.edit_text((cb.message.text or "") + "\n\n✅ CONFIRMED & SENT", reply_markup=None)
+        await cb.message.edit_text((cb.message.text or "") + "\n\n✅ CONFIRMED & PAID", reply_markup=None)
         await cb.answer("Confirmed!")
     else:
-        # Refund back to user's gram_balance
-        cursor.execute("UPDATE withdraw_requests SET status='rejected', confirmed_at=? WHERE id=?", (datetime.utcnow().isoformat(), req_id))
         cursor.execute(
-            "UPDATE user_wallets SET gram_balance=ROUND(gram_balance + ?, 6), updated_at=? WHERE user_id=?",
-            (float(req["amount_gram"]), datetime.utcnow().isoformat(), int(req["user_id"])),
+            "UPDATE withdraw_requests SET status='rejected', confirmed_at=? WHERE id=?",
+            (datetime.utcnow().isoformat(), req_id),
         )
         conn.commit()
         conn.close()
-        log_history(int(req["user_id"]), req["username"] or "", "withdraw rejected", "Refunded to balance", f"+{float(req['amount_gram']):.4f} gram")
+        atomic_adjust_gram_balance(uid, uname, amt)
+        log_history(uid, uname, "withdraw rejected", "Refunded to balance", f"+{amt:.4f}")
         try:
             await bot.send_message(
-                int(req["user_id"]),
-                f"❌ Your withdraw request (#{req_id}) for <b>{float(req['amount_gram']):.4f} gram</b> was rejected and refunded to your balance.",
+                uid,
+                f"❌ Your withdrawal (#{req_id}) for <b>{amt:g}</b> was rejected and your funds are still in the bot.",
                 parse_mode="HTML",
             )
         except Exception:
             pass
         await cb.message.edit_text((cb.message.text or "") + "\n\n❌ REJECTED & REFUNDED", reply_markup=None)
         await cb.answer("Rejected & refunded.")
-
-
 
 
 @dp.callback_query(F.data.startswith("ord_"))
@@ -512,20 +614,27 @@ async def cmd_airdrop(message: Message):
         f'<b>@{sender_label}</b> gifting {stars_each:g} <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji> to <b>{count}</b> people'
     )
     markup = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="Claim Airdrop", callback_data=f"claim_drop_{drop_id}")]]
+        inline_keyboard=[[InlineKeyboardButton(text="Claim Airdrop", url=f"https://t.me/Paidsgame?start=airdrop_{drop_id}")]]
     )
+    sent_msg = None
     vid_id = get_setting("airdrop_video_id", "")
     if vid_id:
         try:
-            await message.reply_animation(vid_id, caption=caption, reply_markup=markup, parse_mode="HTML")
-            return
+            sent_msg = await message.reply_animation(vid_id, caption=caption, reply_markup=markup, parse_mode="HTML")
         except Exception:
             try:
-                await message.reply_video(vid_id, caption=caption, reply_markup=markup, parse_mode="HTML")
-                return
+                sent_msg = await message.reply_video(vid_id, caption=caption, reply_markup=markup, parse_mode="HTML")
             except Exception:
-                pass
-    await message.reply(caption, reply_markup=markup, parse_mode="HTML")
+                sent_msg = None
+    if sent_msg is None:
+        sent_msg = await message.reply(caption, reply_markup=markup, parse_mode="HTML")
+    try:
+        cm, curm = get_db()
+        curm.execute("UPDATE airdrops SET message_id=? WHERE id=?", (sent_msg.message_id, drop_id))
+        cm.commit()
+        cm.close()
+    except Exception:
+        pass
 
 
 @dp.callback_query(F.data.startswith("claim_drop_"))
@@ -1348,6 +1457,67 @@ async def handle_start(message: Message):
     if is_under_maintenance(message.from_user):
         return await message.reply("Under construction. We'll be back shortly!")
     args = message.text.split()
+    if len(args) > 1 and args[1].startswith("airdrop_"):
+        try:
+            drop_id = int(args[1].replace("airdrop_", "", 1))
+        except ValueError:
+            return await message.reply("❌ Invalid airdrop link.")
+        uid = message.from_user.id
+        uname = message.from_user.username or message.from_user.first_name or ""
+        conn, cursor = get_db()
+        cursor.execute("SELECT chat_id, message_id, max_claims, stars_each, is_demo, status FROM airdrops WHERE id=?", (drop_id,))
+        drop = cursor.fetchone()
+        if not drop or drop["status"] != "active":
+            conn.close()
+            return await message.reply("❌ This airdrop does not exist or has already ended.")
+        cursor.execute("SELECT 1 FROM airdrop_claims WHERE airdrop_id=? AND user_id=?", (drop_id, uid))
+        if cursor.fetchone():
+            conn.close()
+            return await message.reply("You have already claimed this airdrop.")
+        cursor.execute("SELECT COUNT(*) AS cnt FROM airdrop_claims WHERE airdrop_id=?", (drop_id,))
+        claimed = int(cursor.fetchone()["cnt"])
+        if claimed >= int(drop["max_claims"]):
+            cursor.execute("UPDATE airdrops SET status='ended' WHERE id=?", (drop_id,))
+            conn.commit()
+            conn.close()
+            return await message.reply("❌ This airdrop has already been fully claimed.")
+        cursor.execute(
+            "INSERT INTO airdrop_claims (airdrop_id, user_id, username, claimed_at) VALUES (?, ?, ?, ?)",
+            (drop_id, uid, uname, datetime.utcnow().isoformat()),
+        )
+        new_claimed = claimed + 1
+        left = int(drop["max_claims"]) - new_claimed
+        if left <= 0:
+            cursor.execute("UPDATE airdrops SET status='ended' WHERE id=?", (drop_id,))
+        conn.commit()
+        conn.close()
+        add_rain_stars(uid, uname, float(drop["stars_each"]), is_demo=bool(drop["is_demo"]))
+        await message.answer(
+            f'<tg-emoji emoji-id="6140901831313728584">⭐</tg-emoji> <b>Claimed {float(drop["stars_each"]):g} Stars!</b> <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>',
+            parse_mode="HTML",
+        )
+        if left <= 0 and drop["chat_id"] and drop["message_id"]:
+            try:
+                await bot.edit_message_text(
+                    chat_id=int(drop["chat_id"]),
+                    message_id=int(drop["message_id"]),
+                    text='An airdrop is claimed <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>',
+                    parse_mode="HTML",
+                    reply_markup=None,
+                )
+            except Exception:
+                try:
+                    await bot.edit_message_caption(
+                        chat_id=int(drop["chat_id"]),
+                        message_id=int(drop["message_id"]),
+                        caption='An airdrop is claimed <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji>',
+                        parse_mode="HTML",
+                        reply_markup=None,
+                    )
+                except Exception:
+                    pass
+        return
+
     if len(args) > 1 and args[1] == "claim":
         conn, cursor = get_db()
         cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (message.from_user.id,))
@@ -1363,6 +1533,207 @@ async def handle_start(message: Message):
     )
 
 
+
+
+# --- AUTO-FETCH NFT LINK INTO INVENTORY + SELL (>0) + REAL BUY CONFIRM ---
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+GRAM_CUSTOM_EMOJI = '<tg-emoji emoji-id="5256103955196321628">💎</tg-emoji>'
+
+
+class SellNFTState(StatesGroup):
+    waiting_price = State()
+
+
+@dp.message(F.text.regexp(r"(https?://(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)"))
+async def handle_nft_link_autofetch(message: Message):
+    if message.chat.type != "private":
+        return
+    if is_under_maintenance(message.from_user):
+        return await message.reply("Under construction. Please try again later.")
+    import re as _re
+    m = _re.search(r"(https?://(?:t\.me/nft/|fragment\.com/gift/)[^\s]+)", message.text or "")
+    if not m:
+        return
+    link = m.group(1)
+    wait_msg = await message.answer("⏳ Fetching NFT details (name, number, model, color, floor)...")
+    info = await parse_nft_gift_link(link)
+    if not info:
+        return await wait_msg.edit_text("❌ Could not fetch that NFT link. Check it and try again.")
+    uid = message.from_user.id
+    uname = message.from_user.username or message.from_user.first_name or ""
+    conn, cursor = get_db()
+    cursor.execute(
+        "INSERT INTO storage_items (user_id, username, gift_url, title, number, model_name, color_name, background_name, floor_gram, preview_image, listing_price_gram, for_sale, verified, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, 0, 1, 'stored', ?)",
+        (
+            uid, uname, info["link"], info["name"], info.get("number", ""),
+            info.get("model", "Unknown"), info.get("color", "Unknown"), info.get("color", "Unknown"),
+            float(info.get("floor_gram", 0.0)), info.get("image_url", ""), datetime.utcnow().isoformat(),
+        ),
+    )
+    nft_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    log_history(uid, uname, "added NFT to Storage", f"{info['name']} (#{info.get('number','')})", "")
+    floor_str = f"{info['floor_gram']:g} {GRAM_CUSTOM_EMOJI}" if float(info.get("floor_gram", 0)) > 0 else "N/A"
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="💰 List for Sale", callback_data=f"sell_inv:{nft_id}")
+    ]])
+    await wait_msg.edit_text(
+        f"✅ <b>Added to Inventory!</b>\n\n"
+        f"🎁 <b>Name:</b> {html.escape(info['name'])}\n"
+        f"🔢 <b>Number:</b> #{html.escape(info.get('number','') or '-')}\n"
+        f"🧩 <b>Model:</b> {html.escape(info.get('model','Unknown'))}\n"
+        f"🎨 <b>Color:</b> {html.escape(info.get('color','Unknown'))}\n"
+        f"📊 <b>Current Floor:</b> {floor_str}",
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+
+
+@dp.callback_query(F.data.startswith("sell_inv:"))
+async def start_sell_inventory(call: CallbackQuery, state: FSMContext):
+    try:
+        nft_id = int(call.data.split(":")[1])
+    except (ValueError, IndexError):
+        return await call.answer("Invalid NFT.", show_alert=True)
+    conn, cursor = get_db()
+    cursor.execute("SELECT id, title FROM storage_items WHERE id=? AND user_id=?", (nft_id, call.from_user.id))
+    item = cursor.fetchone()
+    conn.close()
+    if not item:
+        return await call.answer("NFT not found.", show_alert=True)
+    await state.update_data(nft_id=nft_id)
+    await state.set_state(SellNFTState.waiting_price)
+    await call.message.answer(
+        f"💰 Set sale price for <b>{html.escape(item['title'])}</b> (must be strictly greater than <b>0</b>):",
+        parse_mode="HTML",
+    )
+    await call.answer()
+
+
+@dp.message(SellNFTState.waiting_price)
+async def receive_sell_price(message: Message, state: FSMContext):
+    try:
+        price = float((message.text or "").strip().replace(",", ""))
+    except ValueError:
+        return await message.answer("❌ Send a valid number greater than 0.")
+    if price <= 0:
+        return await message.answer("❌ Price cannot be 0 or negative. Enter a greater amount.")
+    data = await state.get_data()
+    nft_id = int(data["nft_id"])
+    conn, cursor = get_db()
+    cursor.execute(
+        "UPDATE storage_items SET listing_price_gram=?, for_sale=1, market_section='buy', status='listed' WHERE id=? AND user_id=?",
+        (round(price, 4), nft_id, message.from_user.id),
+    )
+    conn.commit()
+    conn.close()
+    await state.clear()
+    log_history(message.from_user.id, message.from_user.username or "", "listed NFT", f"Item #{nft_id}", f"{price:g}")
+    await message.answer(f"✅ Listed for <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}", parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("buy_nft:"))
+async def confirm_buy_nft(call: CallbackQuery):
+    item_id = call.data.split(":")[1]
+    conn, cursor = get_db()
+    cursor.execute("SELECT id, title, listing_price_gram FROM storage_items WHERE id=? AND for_sale=1", (int(item_id),))
+    listing = cursor.fetchone()
+    conn.close()
+    if not listing:
+        return await call.answer("No longer available.", show_alert=True)
+    price = float(listing["listing_price_gram"] or 0)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Yes, Buy", callback_data=f"buy_yes:{item_id}"),
+        InlineKeyboardButton(text="❌ No", callback_data="buy_no"),
+    ]])
+    await call.message.answer(
+        f"Are you sure you want to buy <b>{html.escape(listing['title'])}</b> for <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}?",
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("buy_yes:"))
+async def execute_buy_nft(call: CallbackQuery):
+    item_id = int(call.data.split(":")[1])
+    uid = call.from_user.id
+    uname = call.from_user.username or call.from_user.first_name or str(uid)
+    conn, cursor = get_db()
+    cursor.execute("SELECT id, user_id, username, title, listing_price_gram FROM storage_items WHERE id=? AND for_sale=1", (item_id,))
+    listing = cursor.fetchone()
+    conn.close()
+    if not listing:
+        return await call.message.edit_text("❌ Already sold or removed.")
+    price = round(float(listing["listing_price_gram"] or 0), 4)
+    if price <= 0:
+        return await call.message.edit_text("❌ Invalid listing price.")
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, -price)
+    if not ok:
+        return await call.message.edit_text(
+            f"❌ Insufficient balance.\nBalance: <b>{new_bal:g}</b> {GRAM_CUSTOM_EMOJI}\nPrice: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}",
+            parse_mode="HTML",
+        )
+    conn, cursor = get_db()
+    cursor.execute("UPDATE storage_items SET for_sale=0, status='sold', user_id=?, username=? WHERE id=?", (uid, uname, item_id))
+    conn.commit()
+    conn.close()
+    log_history(uid, uname, "BUY_NFT", listing["title"], f"{price:g}")
+    await call.message.edit_text(
+        f"✅ <b>Purchase Successful!</b>\nPaid: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}\nRemaining Balance: <b>{new_bal:g}</b> {GRAM_CUSTOM_EMOJI}",
+        parse_mode="HTML",
+    )
+    await call.answer("Purchased!")
+
+
+@dp.callback_query(F.data == "buy_no")
+async def cancel_buy_nft(call: CallbackQuery):
+    await call.message.edit_text("❌ Purchase cancelled.")
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("frag_done:"))
+async def mark_fragment_sent_alias(call: CallbackQuery):
+    if not is_admin(call.from_user):
+        return await call.answer("Owner only.", show_alert=True)
+    parts = call.data.split(":")
+    order_id = int(parts[1])
+    user_id = int(parts[2])
+    conn, cursor = get_db()
+    cursor.execute("UPDATE market_orders SET status='sent' WHERE id=?", (order_id,))
+    conn.commit()
+    conn.close()
+    try:
+        await bot.send_message(user_id, f"✅ Your Fragment gift order <b>#{order_id}</b> has been sent!", parse_mode="HTML")
+    except Exception:
+        pass
+    await call.message.edit_text((call.message.text or "") + "\n\n✅ <b>SENT</b>", parse_mode="HTML")
+    await call.answer("Sent!")
+
+
+@dp.callback_query(F.data.startswith("frag_refund:"))
+async def refund_fragment_order_alias(call: CallbackQuery):
+    if not is_admin(call.from_user):
+        return await call.answer("Owner only.", show_alert=True)
+    parts = call.data.split(":")
+    order_id, user_id, price = int(parts[1]), int(parts[2]), float(parts[3])
+    atomic_adjust_gram_balance(user_id, "", price)
+    conn, cursor = get_db()
+    cursor.execute("UPDATE market_orders SET status='refunded' WHERE id=?", (order_id,))
+    conn.commit()
+    conn.close()
+    try:
+        await bot.send_message(user_id, f"↩️ Order <b>#{order_id}</b> refunded: <b>{price:g}</b> {GRAM_CUSTOM_EMOJI}", parse_mode="HTML")
+    except Exception:
+        pass
+    await call.message.edit_text((call.message.text or "") + "\n\n❌ <b>REFUNDED</b>", parse_mode="HTML")
+    await call.answer("Refunded!")
+
+
 @dp.message()
 async def track_stars_and_activity(message: Message):
     if message.chat.type not in ("group", "supergroup"):
@@ -1372,11 +1743,11 @@ async def track_stars_and_activity(message: Message):
     # Always track active chat users for /rain (even when bot is NOT admin!)
     conn, cursor = get_db()
     cursor.execute(
-        "INSERT OR REPLACE INTO active_chat_users (chat_id, user_id, username, last_seen) VALUES (?, ?, ?, ?)",
+        "INSERT INTO active_chat_users (chat_id, user_id, username, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, user_id) DO UPDATE SET username=excluded.username, last_seen=excluded.last_seen",
         (message.chat.id, message.from_user.id, message.from_user.username or message.from_user.first_name or "", datetime.utcnow().isoformat()),
     )
     cursor.execute(
-        "INSERT OR REPLACE INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?)",
+        "INSERT INTO connected_groups (chat_id, title, username) VALUES (?, ?, ?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title, username=excluded.username",
         (message.chat.id, message.chat.title, message.chat.username),
     )
     cursor.execute("SELECT 1 FROM counted_groups WHERE chat_id=?", (message.chat.id,))
