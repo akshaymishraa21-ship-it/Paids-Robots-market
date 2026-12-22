@@ -64,35 +64,86 @@
     return { status: res.status, data };
   }
 
-  // --- Load exact Telegram Custom/Premium Emojis via Bot API Proxy ---
+  // --- Cached, Deduplicated, Smooth Telegram Custom Emoji Loader (Android & iOS safe) ---
+  const _emojiAssetCache = new Map();
+  const _emojiInFlight = new Map();
   window.__renderTgEmoji = renderCustomEmoji;
-  async function renderCustomEmoji(el, emojiId) {
-    if (!el || !emojiId) return;
-    const url = `/api/custom-emoji/${emojiId}`;
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) return;
-      const ext = (resp.headers.get("X-Emoji-Ext") || "").toLowerCase();
-      const ct = (resp.headers.get("Content-Type") || "").toLowerCase();
-      if (ext === "tgs" || ct.includes("gzip")) {
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        const jsonStr = window.pako.inflate(buf, { to: "string" });
-        const animData = JSON.parse(jsonStr);
-        el.innerHTML = "";
-        window.lottie.loadAnimation({ container: el, renderer: "svg", loop: true, autoplay: true, animationData: animData });
-      } else if (ext === "webm" || ct.includes("video")) {
-        const blobUrl = URL.createObjectURL(await resp.blob());
-        el.innerHTML = `<video src="${blobUrl}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
-      } else {
-        const blobUrl = URL.createObjectURL(await resp.blob());
-        el.innerHTML = `<img src="${blobUrl}" alt="" style="width:100%;height:100%;object-fit:contain;" />`;
+
+  async function _fetchEmojiAsset(emojiId) {
+    if (_emojiAssetCache.has(emojiId)) return _emojiAssetCache.get(emojiId);
+    if (_emojiInFlight.has(emojiId)) return _emojiInFlight.get(emojiId);
+    const p = (async () => {
+      try {
+        const resp = await fetch(`/api/custom-emoji/${emojiId}`);
+        if (!resp.ok) return null;
+        const ext = (resp.headers.get("X-Emoji-Ext") || "").toLowerCase();
+        const ct = (resp.headers.get("Content-Type") || "").toLowerCase();
+        let asset = null;
+        if (ext === "tgs" || ct.includes("gzip")) {
+          const buf = new Uint8Array(await resp.arrayBuffer());
+          const animData = JSON.parse(window.pako.inflate(buf, { to: "string" }));
+          asset = { type: "tgs", data: animData };
+        } else if (ext === "webm" || ct.includes("video")) {
+          asset = { type: "webm", url: URL.createObjectURL(await resp.blob()) };
+        } else {
+          asset = { type: "img", url: URL.createObjectURL(await resp.blob()) };
+        }
+        _emojiAssetCache.set(emojiId, asset);
+        return asset;
+      } catch (_) {
+        return null;
+      } finally {
+        _emojiInFlight.delete(emojiId);
       }
-    } catch (_) {}
+    })();
+    _emojiInFlight.set(emojiId, p);
+    return p;
   }
 
+  async function renderCustomEmoji(el, emojiId) {
+    if (!el || !emojiId || el.dataset.emojiDone === emojiId) return;
+    el.dataset.emojiDone = emojiId;
+    const asset = await _fetchEmojiAsset(emojiId);
+    if (!asset || !el.isConnected) return;
+    if (asset.type === "tgs" && window.lottie) {
+      el.innerHTML = "";
+      try {
+        window.lottie.loadAnimation({
+          container: el,
+          renderer: "svg",
+          loop: true,
+          autoplay: true,
+          animationData: JSON.parse(JSON.stringify(asset.data)),
+        });
+      } catch (_) {}
+    } else if (asset.type === "webm") {
+      el.innerHTML = `<video src="${asset.url}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
+    } else if (asset.type === "img") {
+      el.innerHTML = `<img src="${asset.url}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:contain;" />`;
+    }
+  }
+
+  const _emojiIO = typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver((entries) => {
+        entries.forEach((en) => {
+          if (en.isIntersecting) {
+            const el = en.target;
+            _emojiIO.unobserve(el);
+            const eid = el.getAttribute("data-tg-emoji");
+            if (eid) renderCustomEmoji(el, eid);
+          }
+        });
+      }, { rootMargin: "120px" })
+    : null;
+
   function hydrateAllStaticEmojis() {
-    document.querySelectorAll("[data-tg-emoji]").forEach((el) => {
-      renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+    const els = document.querySelectorAll("[data-tg-emoji]");
+    els.forEach((el) => {
+      if (_emojiIO && !el.closest("#splashOverlay") && !el.closest(".top-bar") && !el.closest(".bottom-nav")) {
+        _emojiIO.observe(el);
+      } else {
+        renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+      }
     });
   }
 
@@ -103,9 +154,16 @@
     const friends = $("splashFriends");
     const dismiss = () => overlay.classList.add("hidden");
     $("skipSplashBtn")?.addEventListener("click", dismiss);
-    setTimeout(() => row.classList.add("revealed"), 850);
-    setTimeout(() => friends.classList.add("show"), 2100);
-    setTimeout(dismiss, 8500);
+    const showFounderIntro = () => {
+      const fi = $("founderIntro");
+      if (!fi) return;
+      fi.classList.add("show");
+      setTimeout(() => fi.classList.add("fade-out"), 4200);
+    };
+    overlay?.addEventListener("click", () => { dismiss(); showFounderIntro(); }, { once: true });
+    setTimeout(() => row?.classList.add("revealed"), 350);
+    setTimeout(() => friends?.classList.add("show"), 950);
+    setTimeout(() => { dismiss(); showFounderIntro(); }, 2500);
   }
 
   // --- Tabs ---
@@ -1582,4 +1640,351 @@
   } else {
     initV5();
   }
+})();
+
+
+/* === Paidsgame v6: Unified Horizontal Filters, Vertical Gift Type Dropdown, My Rented + Connect, Owner Requests, GW Live Timer === */
+(function () {
+  const tg = () => window.Telegram && window.Telegram.WebApp;
+  const authHeaders = () => {
+    const h = { "Content-Type": "application/json" };
+    const initData = tg()?.initData || "";
+    if (initData) h["X-Telegram-Init-Data"] = initData;
+    return h;
+  };
+  const showMsg = (m) => {
+    try { if (tg()?.showAlert) return tg().showAlert(m); } catch (_) {}
+    alert(m);
+  };
+
+  const NFT_TYPES_V6 = [
+    ["All Gifts", ""],
+    ["Plush Pepe", "5424953443317998789"],
+    ["Resistance Dog", "5357122170113797209"],
+    ["Scared Cat", "5294226540182136848"],
+    ["Jelly Bunny", "5294433321382604037"],
+    ["Bunny Muffin", "5357433941789797685"],
+    ["Toy Bear", "5296247210625755745"],
+    ["Kissed Frog", "5294420144422938617"],
+    ["Pet Snake", "5294539733492326706"],
+    ["Snake Box", "5294352275349727298"],
+    ["Lunar Snake", "5294473217333816365"],
+    ["Neko Helmet", "5357527194119729439"],
+    ["Snoop Dogg", "5438343910101381922"],
+    ["Khabib's Papakha", "5265000004992402454"],
+    ["Chill Flame", "5422541471288950420"],
+    ["Vice Cream", "5424839974577019568"],
+    ["Ice Cream", "5321504719292630445"],
+    ["Lol Pop", "5294374037949017337"],
+    ["Happy Brownie", "5429319870279875032"],
+    ["Whip Cupcake", "5999272209531541557"],
+    ["Instant Ramen", "5431414916672151690"],
+    ["Candy Cane", "5294179922607107797"],
+    ["Fresh Socks", "5321449198250394523"],
+    ["Pool Float", "5258467604548318339"],
+    ["Xmas Stocking", "5296503542863914083"],
+    ["Holiday Drink", "5294152950212488707"],
+    ["Spiced Wine", "5294503363709264657"],
+    ["Hypno Lollipop", "5251680495363712449"],
+    ["B-Day Candle", "5294022250062703366"],
+    ["Mood Pack", "5309924276281837193"],
+    ["Big Year", "5294502156823456113"],
+    ["Spring Basket", "5197698786587080211"],
+    ["Easter Egg", "5197427559402335156"],
+    ["Homemade Cake", "5294481347706905801"],
+    ["Skull Flower", "5294392837020870268"],
+    ["Mad Pumpkin", "5294323842666227457"],
+    ["Voodoo Doll", "5393451614843467174"],
+    ["Spy Agaric", "5294047418571056509"],
+    ["Witch Hat", "5294407942420850746"],
+    ["Jester Hat", "5294234752159607809"],
+    ["Evil Eye", "5294271804842469571"],
+    ["Sharp Tongue", "5294223327546599315"],
+    ["Trapped Heart", "5294002579112487045"],
+    ["Hex Pot", "5293999143138649509"],
+    ["Electric Skull", "5293995333502659023"],
+    ["Durov's Cap", "5294406460657133642"],
+    ["Durov's Glasses", "5294329013806852963"],
+    ["Heart Locket", "5294434605577820591"],
+    ["Diamond Ring", "5352754531971132486"],
+    ["Gem Signet", "6102775780289287243"],
+    ["Signet Ring", "5294138656561326408"],
+    ["Bonded Ring", "5296322591596766337"],
+    ["Nail Bracelet", "5323313411625348624"],
+    ["Light Sword", "5294447494774678466"],
+    ["Swiss Watch", "5294409866566199716"],
+    ["Mini Oscar", "5438548896005520451"],
+    ["Swag Bag", "5294445901341811600"],
+    ["Loot Bag", "5323292194486903352"],
+    ["Bow Tie", "5294244098008444529"],
+    ["Vintage Cigar", "5294180699996186933"],
+    ["Berry Box", "5438244872450505366"],
+    ["Snoop Cigar", "5296612373040231095"],
+    ["Genie Lamp", "5294475296097985110"],
+    ["Magic Potion", "5296319202867569954"],
+    ["Love Potion", "5296408130165434029"],
+    ["Crystal Ball", "5294202441120638009"],
+    ["Astral Shard", "5294460341021862670"],
+    ["Ion Gem", "5294022250062703366"],
+    ["Eternal Candle", "5294072196237386909"],
+    ["Love Candle", "5294409398414764955"],
+    ["Eternal Rose", "5294251085920233518"],
+    ["Precious Peach", "5294260161186127696"],
+    ["Perfume Bottle", "5294490169569732285"],
+    ["Sakura Flower", "5294178625526982264"],
+    ["Santa Hat", "5294083354562422010"],
+    ["Snow Mittens", "5294122623448411968"],
+    ["Snow Globe", "5296704152196376592"],
+    ["Jingle Bells", "5294326496956016271"],
+    ["Sleigh Bell", "5294179776578216709"],
+    ["Winter Wreath", "5296605986423859518"],
+    ["Ginger Cookie", "5296408950504186559"],
+    ["Cookie Heart", "5449505439182007199"],
+    ["Algorithm Cup", "5237933507640073006"],
+    ["Intelligence Cup", "5199453551310441401"],
+    ["Myth Mask", "5294021605817608143"],
+    ["Flying Broom", "5294256059492360435"],
+    ["Hanging Star", "5357421327470847015"],
+    ["Top Hat", "5294536301813458471"],
+    ["Desk Calendar", "5296356358629646853"],
+    ["Record Player", "5294428807371975193"],
+    ["Tama Gadget", "5307534839946182151"],
+    ["Timeless Book", "5294290067043413049"],
+    ["Star Notepad", "5429600722486327312"],
+    ["Jack in the box", "5294406409117524942"],
+    ["Party sparkler", ""],
+  ];
+
+  let pickedType = "";
+  let connectTarget = null;
+
+  function applyGiftFilters() {
+    const q = (document.getElementById("giftSearchInput")?.value || "").trim().toLowerCase();
+    const model = (document.getElementById("giftModelFilter")?.value || "").trim().toLowerCase();
+    const bg = (document.getElementById("giftBgFilter")?.value || "").trim().toLowerCase();
+    const t = pickedType && pickedType !== "All Gifts" ? pickedType.toLowerCase() : "";
+
+    document.querySelectorAll("#shop-scroll .nft-scroll-card, #rent-scroll .nft-scroll-card, #fragment-scroll .nft-scroll-card").forEach((card) => {
+      const txt = (card.textContent || "").toLowerCase();
+      const ok = (!q || txt.includes(q)) && (!t || txt.includes(t)) && (!model || txt.includes(model)) && (!bg || txt.includes(bg));
+      card.style.display = ok ? "" : "none";
+    });
+  }
+
+  function setupGiftTypeDropdown() {
+    const btn = document.getElementById("giftTypeDropdownBtn");
+    const menu = document.getElementById("giftTypeDropdownMenu");
+    const lbl = document.getElementById("giftTypeBtnLabel");
+    const ico = document.getElementById("giftTypeBtnEmoji");
+    if (!btn || !menu) return;
+
+    menu.innerHTML = NFT_TYPES_V6.map(([name, eid]) => {
+      const iconHtml = eid
+        ? `<span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="${eid}" style="pointer-events:none;flex:0 0 20px;"></span>`
+        : `<span style="width:20px;text-align:center;">✨</span>`;
+      const safe = name.replace(/"/g, "&quot;");
+      return `<button class="gf-type-row" type="button" data-v6-type="${safe}" data-v6-eid="${eid}">${iconHtml}<span>${name}</span></button>`;
+    }).join("");
+
+    const hydrateMenu = () => {
+      if (typeof window.__renderTgEmoji !== "function") return;
+      menu.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+        if (!el.dataset.v6Done) {
+          el.dataset.v6Done = "1";
+          window.__renderTgEmoji(el, el.getAttribute("data-tg-emoji"));
+        }
+      });
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = menu.classList.toggle("open");
+      if (isOpen) {
+        const rect = btn.getBoundingClientRect();
+        menu.style.top = `${Math.min(window.innerHeight - 325, rect.bottom + 6)}px`;
+        menu.style.left = `${Math.max(10, Math.min(window.innerWidth - 238, rect.left))}px`;
+        hydrateMenu();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!menu.contains(e.target) && e.target !== btn) menu.classList.remove("open");
+    });
+
+    menu.querySelectorAll("[data-v6-type]").forEach((row) => {
+      row.addEventListener("click", () => {
+        pickedType = row.dataset.v6Type === "All Gifts" ? "" : row.dataset.v6Type;
+        menu.querySelectorAll(".gf-type-row").forEach((r) => r.classList.toggle("active", r === row));
+        if (lbl) lbl.textContent = pickedType || "Gift Type";
+        if (ico) {
+          ico.innerHTML = "";
+          delete ico.dataset.emojiDone;
+          if (row.dataset.v6Eid && typeof window.__renderTgEmoji === "function") {
+            window.__renderTgEmoji(ico, row.dataset.v6Eid);
+          }
+        }
+        menu.classList.remove("open");
+        applyGiftFilters();
+      });
+    });
+
+    ["giftSearchInput", "giftModelFilter", "giftBgFilter"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", applyGiftFilters);
+    });
+  }
+
+  // My Rented section inside Storage
+  async function loadMyRented() {
+    const el = document.getElementById("myRentedList");
+    if (!el) return;
+    try {
+      const r = await fetch("/api/rent/my", { headers: authHeaders() });
+      const d = await r.json();
+      const items = d.items || [];
+      if (!items.length) {
+        el.innerHTML = `<div class="card glass small-note">No rented NFTs yet.</div>`;
+        return;
+      }
+      el.innerHTML = items.map((it) => {
+        const title = String(it.item_title || "Rented NFT");
+        const st = it.connect_status ? `<span class="badge-pending">${it.connect_status}</span>` : "";
+        const safe = title.replace(/"/g, "&quot;");
+        return `<div class="card glass row-between" style="padding:10px;">
+          <div>
+            <div style="font-weight:700;font-size:13px;">${title} ${st}</div>
+            <div class="small-note">${it.total_gram} gram • ${it.status}</div>
+          </div>
+          <button class="glass-btn primary" type="button" data-connect-rent="${safe}">Connect</button>
+        </div>`;
+      }).join("");
+      el.querySelectorAll("[data-connect-rent]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          connectTarget = btn.dataset.connectRent;
+          const t = document.getElementById("connectRentTitle");
+          if (t) t.textContent = `Paste your TON Connect link for "${connectTarget}".`;
+          document.getElementById("connectRentLinkInput").value = "";
+          document.getElementById("connectRentModal")?.classList.add("open");
+        });
+      });
+    } catch (_) {}
+  }
+
+  async function submitConnectRent() {
+    const link = (document.getElementById("connectRentLinkInput")?.value || "").trim();
+    if (!link) return showMsg("Paste your TON Connect link first.");
+    const r = await fetch("/api/rent/connect-request", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ item_title: connectTarget || "Rented NFT", ton_connect_link: link }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d.ok) {
+      document.getElementById("connectRentModal")?.classList.remove("open");
+      showMsg("Connect request sent to owner!");
+      loadMyRented();
+    } else {
+      showMsg(d.error || "Failed to send request.");
+    }
+  }
+
+  // Owner Requests Backend Modal
+  async function loadOwnerRequests() {
+    const el = document.getElementById("ownerRequestsList");
+    if (!el) return;
+    el.innerHTML = `<div class="small-note">Loading requests...</div>`;
+    try {
+      const r = await fetch("/api/owner/requests", { headers: authHeaders() });
+      const d = await r.json();
+      if (!d.ok) {
+        el.innerHTML = `<div class="small-note">${d.error || "Owner only"}</div>`;
+        return;
+      }
+      const reqs = d.connect_requests || [];
+      const wds = d.withdraw_requests || [];
+      let html = "";
+      if (reqs.length) {
+        html += `<div class="small-note" style="font-weight:700;">NFT Connect Requests (${reqs.length})</div>`;
+        html += reqs.map((q) => `
+          <div class="card glass" style="padding:10px;">
+            <div class="small-note"><strong>@${String(q.username || q.user_id).replace(/^@/, "")}</strong> • ${q.item_title}</div>
+            <div class="small-note" style="word-break:break-all;"><code>${q.ton_connect_link}</code></div>
+            <div class="row-between" style="margin-top:6px;">
+              <span class="badge-pending">${q.status}</span>
+              ${q.status === "pending" ? `<div style="display:flex;gap:6px;">
+                <button class="glass-btn primary" type="button" data-req-act="approve" data-req-id="${q.id}" style="padding:4px 10px;font-size:11px;">Approve</button>
+                <button class="glass-btn danger" type="button" data-req-act="reject" data-req-id="${q.id}" style="padding:4px 10px;font-size:11px;">Reject</button>
+              </div>` : ""}
+            </div>
+          </div>`).join("");
+      }
+      if (wds.length) {
+        html += `<div class="small-note" style="font-weight:700;margin-top:8px;">Pending Withdraws (${wds.length})</div>`;
+        html += wds.map((w) => `
+          <div class="card glass" style="padding:10px;">
+            <div class="small-note"><strong>@${String(w.username || w.user_id).replace(/^@/, "")}</strong> • ${w.amount_gram} gram</div>
+            <div class="small-note" style="word-break:break-all;"><code>${w.wallet_address}</code></div>
+          </div>`).join("");
+      }
+      el.innerHTML = html || `<div class="small-note">No pending requests right now.</div>`;
+      el.querySelectorAll("[data-req-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const rr = await fetch(`/api/owner/requests/${btn.dataset.reqId}/resolve`, {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ action: btn.dataset.reqAct }),
+          });
+          const dd = await rr.json().catch(() => ({}));
+          if (dd.ok) loadOwnerRequests();
+        });
+      });
+    } catch (_) {
+      el.innerHTML = `<div class="small-note">Error loading requests.</div>`;
+    }
+  }
+
+  function openOwnerRequestsModal() {
+    document.getElementById("earnGramsModal")?.classList.remove("open");
+    document.getElementById("ownerRequestsModal")?.classList.add("open");
+    loadOwnerRequests();
+  }
+
+  // Upgrade Giveaway cards with "Giveaway hosted by @user", live countdown every 60s, and green "I'm in" button
+  function formatCountdown(endIso) {
+    const diff = new Date(endIso.endsWith("Z") ? endIso : endIso + "Z").getTime() - Date.now();
+    if (isNaN(diff) || diff <= 0) return "Ended";
+    const mins = Math.floor(diff / 60000);
+    const d = Math.floor(mins / 1440);
+    const h = Math.floor((mins % 1440) / 60);
+    const m = mins % 60;
+    return [d ? `${d}d` : "", h ? `${h}h` : "", `${m}m`].filter(Boolean).join(" ") + " left";
+  }
+
+  function refreshLiveGiveawayLabels() {
+    document.querySelectorAll("[data-gw-end]").forEach((el) => {
+      el.textContent = formatCountdown(el.dataset.gwEnd);
+    });
+  }
+
+  function initV6() {
+    setupGiftTypeDropdown();
+    document.getElementById("submitConnectRentBtn")?.addEventListener("click", submitConnectRent);
+    document.getElementById("openOwnerRequestsBtn")?.addEventListener("click", openOwnerRequestsModal);
+    document.getElementById("profileOwnerRequestsBtn")?.addEventListener("click", openOwnerRequestsModal);
+
+    // Show Owner Backend button inside profile modal only for owner
+    const u = tg()?.initDataUnsafe?.user;
+    if (u && (Number(u.id) === 6146191046 || String(u.username || "").toLowerCase() === "disturbor")) {
+      const pb = document.getElementById("profileOwnerRequestsBtn");
+      if (pb) pb.style.display = "inline-flex";
+    }
+
+    // Load My Rented when switching to Storage
+    document.querySelectorAll('[data-tab="storage"]').forEach((b) => b.addEventListener("click", loadMyRented));
+
+    // Keep Giveaway countdown refreshed every 60 seconds
+    setInterval(refreshLiveGiveawayLabels, 60000);
+    setTimeout(refreshLiveGiveawayLabels, 1200);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV6);
+  else initV6();
 })();
