@@ -775,15 +775,22 @@ def api_fragment_gifts():
 
 @app.route("/api/nft-filters", methods=["GET"])
 def api_nft_filters():
-    """Returns dynamic Model / Gift Type / Backdrop filter counts across Market, Fragment & Rent."""
+    """Returns dynamic Model / Gift Type / Backdrop filter counts plus separate models & backgrounds lists."""
     import re as _re
     counts = {}
+    models_set = set()
+    bgs_set = set()
+
+    def _clean(val: str) -> str:
+        c = (val or "").strip()
+        if not c or c.lower() in ("unknown", "classic", "fragment gift", "paidsgame rent", "telegram gift", "marketapp rent"):
+            return ""
+        return c
 
     def _bump(label: str):
-        clean = (label or "").strip()
-        if not clean or clean.lower() in ("unknown", "fragment gift", "paidsgame rent", "telegram gift", "marketapp rent"):
-            return
-        counts[clean] = counts.get(clean, 0) + 1
+        c = _clean(label)
+        if c:
+            counts[c] = counts.get(c, 0) + 1
 
     conn, cursor = get_db()
     total_all = 0
@@ -799,17 +806,26 @@ def api_nft_filters():
                 rd = dict(r)
                 nm = rd.get("name") or rd.get("title") or ""
                 base = _re.sub(r"\s*#\d+$", "", nm).strip()
-                col = rd.get("collection") or rd.get("collection_name") or ""
-                mod = rd.get("model") or rd.get("model_name") or ""
-                bg = rd.get("background") or rd.get("background_name") or ""
-                _bump(mod or col or base)
-                if bg:
-                    _bump(bg)
+                _bump(rd.get("collection") or rd.get("collection_name") or base)
+                m_val = _clean(rd.get("model") or rd.get("model_name") or "")
+                b_val = _clean(rd.get("background") or rd.get("background_name") or "")
+                if m_val:
+                    models_set.add(m_val)
+                    _bump(m_val)
+                if b_val:
+                    bgs_set.add(b_val)
+                    _bump(b_val)
         except Exception:
             pass
     conn.close()
-    filters = [{"label": k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:35]]
-    return jsonify({"ok": True, "total": total_all, "filters": filters})
+    filters = [{"label": k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:80]]
+    return jsonify({
+        "ok": True,
+        "total": total_all,
+        "filters": filters,
+        "models": sorted(models_set),
+        "backgrounds": sorted(bgs_set),
+    })
 
 
 @app.route("/api/fragment/buy", methods=["POST"])
