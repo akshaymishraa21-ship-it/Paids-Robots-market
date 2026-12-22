@@ -1411,55 +1411,55 @@
     ["Hex Pot", "5293999143138649509"],
     ["Electric Skull", "5293995333502659023"],
     ["Durov's Cap", "5294406460657133642"],
-    ["Durov's Glasses", "5294329013806852963"],
-    ["Heart Locket", "5294434605577820591"],
-    ["Diamond Ring", "5352754531971132486"],
-    ["Gem Signet", "6102775780289287243"],
-    ["Signet Ring", "5294138656561326408"],
-    ["Bonded Ring", "5296322591596766337"],
-    ["Nail Bracelet", "5323313411625348624"],
-    ["Light Sword", "5294447494774678466"],
-    ["Swiss Watch", "5294409866566199716"],
-    ["Mini Oscar", "5438548896005520451"],
-    ["Swag Bag", "5294445901341811600"],
-    ["Loot Bag", "5323292194486903352"],
-    ["Bow Tie", "5294244098008444529"],
-    ["Vintage Cigar", "5294180699996186933"],
-    ["Berry Box", "5438244872450505366"],
-    ["Snoop Cigar", "5296612373040231095"],
-    ["Genie Lamp", "5294475296097985110"],
-    ["Magic Potion", "5296319202867569954"],
-    ["Love Potion", "5296408130165434029"],
-    ["Crystal Ball", "5294202441120638009"],
-    ["Astral Shard", "5294460341021862670"],
-    ["Ion Gem", "5294022250062703366"],
-    ["Eternal Candle", "5294072196237386909"],
-    ["Love Candle", "5294409398414764955"],
-    ["Eternal Rose", "5294251085920233518"],
-    ["Precious Peach", "5294260161186127696"],
-    ["Perfume Bottle", "5294490169569732285"],
-    ["Sakura Flower", "5294178625526982264"],
-    ["Santa Hat", "5294083354562422010"],
-    ["Snow Mittens", "5294122623448411968"],
-    ["Snow Globe", "5296704152196376592"],
-    ["Jingle Bells", "5294326496956016271"],
-    ["Sleigh Bell", "5294179776578216709"],
-    ["Winter Wreath", "5296605986423859518"],
-    ["Ginger Cookie", "5296408950504186559"],
-    ["Cookie Heart", "5449505439182007199"],
-    ["Algorithm Cup", "5237933507640073006"],
-    ["Intelligence Cup", "5199453551310441401"],
-    ["Myth Mask", "5294021605817608143"],
-    ["Flying Broom", "5294256059492360435"],
-    ["Hanging Star", "5357421327470847015"],
-    ["Top Hat", "5294536301813458471"],
-    ["Desk Calendar", "5296356358629646853"],
-    ["Record Player", "5294428807371975193"],
-    ["Tama Gadget", "5307534839946182151"],
-    ["Timeless Book", "5294290067043413049"],
-    ["Star Notepad", "5429600722486327312"],
-    ["Jack in the box", "5294406409117524942"],
-    ["Party sparkler", ""],
+    ["Durov's Glasses", "5417933168948847001"],
+    ["Heart Locket", "5294329013806852963"],
+    ["Diamond Ring", "5294434605577820591"],
+    ["Gem Signet", "5352754531971132486"],
+    ["Signet Ring", "6102775780289287243"],
+    ["Bonded Ring", "5294138656561326408"],
+    ["Nail Bracelet", "5296322591596766337"],
+    ["Light Sword", "5323313411625348624"],
+    ["Swiss Watch", "5294447494774678466"],
+    ["Mini Oscar", "5294409866566199716"],
+    ["Swag Bag", "5438548896005520451"],
+    ["Loot Bag", "5294445901341811600"],
+    ["Bow Tie", "5323292194486903352"],
+    ["Vintage Cigar", "5294244098008444529"],
+    ["Berry Box", "5294180699996186933"],
+    ["Snoop Cigar", "5438244872450505366"],
+    ["Genie Lamp", "5296612373040231095"],
+    ["Magic Potion", "5294475296097985110"],
+    ["Love Potion", "5296319202867569954"],
+    ["Crystal Ball", "5296408130165434029"],
+    ["Astral Shard", "5294202441120638009"],
+    ["Ion Gem", "5294460341021862670"],
+    ["Eternal Candle", "5294022250062703366"],
+    ["Love Candle", "5294072196237386909"],
+    ["Eternal Rose", "5294409398414764955"],
+    ["Precious Peach", "5294251085920233518"],
+    ["Perfume Bottle", "5294260161186127696"],
+    ["Sakura Flower", "5294490169569732285"],
+    ["Santa Hat", "5294178625526982264"],
+    ["Snow Mittens", "5294083354562422010"],
+    ["Snow Globe", "5294122623448411968"],
+    ["Jingle Bells", "5296704152196376592"],
+    ["Sleigh Bell", "5294326496956016271"],
+    ["Winter Wreath", "5294179776578216709"],
+    ["Ginger Cookie", "5296605986423859518"],
+    ["Cookie Heart", "5296408950504186559"],
+    ["Algorithm Cup", "5449505439182007199"],
+    ["Intelligence Cup", "5237933507640073006"],
+    ["Myth Mask", "5199453551310441401"],
+    ["Flying Broom", "5294021605817608143"],
+    ["Hanging Star", "5294256059492360435"],
+    ["Top Hat", "5357421327470847015"],
+    ["Desk Calendar", "5294536301813458471"],
+    ["Record Player", "5296356358629646853"],
+    ["Tama Gadget", "5294428807371975193"],
+    ["Timeless Book", "5307534839946182151"],
+    ["Star Notepad", "5294290067043413049"],
+    ["Jack in the box", "5429600722486327312"],
+    ["Party sparkler", "5294406409117524942"],
   ];
 
   const tg = () => window.Telegram && window.Telegram.WebApp;
@@ -1737,55 +1737,55 @@
     ["Hex Pot", "5293999143138649509"],
     ["Electric Skull", "5293995333502659023"],
     ["Durov's Cap", "5294406460657133642"],
-    ["Durov's Glasses", "5294329013806852963"],
-    ["Heart Locket", "5294434605577820591"],
-    ["Diamond Ring", "5352754531971132486"],
-    ["Gem Signet", "6102775780289287243"],
-    ["Signet Ring", "5294138656561326408"],
-    ["Bonded Ring", "5296322591596766337"],
-    ["Nail Bracelet", "5323313411625348624"],
-    ["Light Sword", "5294447494774678466"],
-    ["Swiss Watch", "5294409866566199716"],
-    ["Mini Oscar", "5438548896005520451"],
-    ["Swag Bag", "5294445901341811600"],
-    ["Loot Bag", "5323292194486903352"],
-    ["Bow Tie", "5294244098008444529"],
-    ["Vintage Cigar", "5294180699996186933"],
-    ["Berry Box", "5438244872450505366"],
-    ["Snoop Cigar", "5296612373040231095"],
-    ["Genie Lamp", "5294475296097985110"],
-    ["Magic Potion", "5296319202867569954"],
-    ["Love Potion", "5296408130165434029"],
-    ["Crystal Ball", "5294202441120638009"],
-    ["Astral Shard", "5294460341021862670"],
-    ["Ion Gem", "5294022250062703366"],
-    ["Eternal Candle", "5294072196237386909"],
-    ["Love Candle", "5294409398414764955"],
-    ["Eternal Rose", "5294251085920233518"],
-    ["Precious Peach", "5294260161186127696"],
-    ["Perfume Bottle", "5294490169569732285"],
-    ["Sakura Flower", "5294178625526982264"],
-    ["Santa Hat", "5294083354562422010"],
-    ["Snow Mittens", "5294122623448411968"],
-    ["Snow Globe", "5296704152196376592"],
-    ["Jingle Bells", "5294326496956016271"],
-    ["Sleigh Bell", "5294179776578216709"],
-    ["Winter Wreath", "5296605986423859518"],
-    ["Ginger Cookie", "5296408950504186559"],
-    ["Cookie Heart", "5449505439182007199"],
-    ["Algorithm Cup", "5237933507640073006"],
-    ["Intelligence Cup", "5199453551310441401"],
-    ["Myth Mask", "5294021605817608143"],
-    ["Flying Broom", "5294256059492360435"],
-    ["Hanging Star", "5357421327470847015"],
-    ["Top Hat", "5294536301813458471"],
-    ["Desk Calendar", "5296356358629646853"],
-    ["Record Player", "5294428807371975193"],
-    ["Tama Gadget", "5307534839946182151"],
-    ["Timeless Book", "5294290067043413049"],
-    ["Star Notepad", "5429600722486327312"],
-    ["Jack in the box", "5294406409117524942"],
-    ["Party sparkler", ""],
+    ["Durov's Glasses", "5417933168948847001"],
+    ["Heart Locket", "5294329013806852963"],
+    ["Diamond Ring", "5294434605577820591"],
+    ["Gem Signet", "5352754531971132486"],
+    ["Signet Ring", "6102775780289287243"],
+    ["Bonded Ring", "5294138656561326408"],
+    ["Nail Bracelet", "5296322591596766337"],
+    ["Light Sword", "5323313411625348624"],
+    ["Swiss Watch", "5294447494774678466"],
+    ["Mini Oscar", "5294409866566199716"],
+    ["Swag Bag", "5438548896005520451"],
+    ["Loot Bag", "5294445901341811600"],
+    ["Bow Tie", "5323292194486903352"],
+    ["Vintage Cigar", "5294244098008444529"],
+    ["Berry Box", "5294180699996186933"],
+    ["Snoop Cigar", "5438244872450505366"],
+    ["Genie Lamp", "5296612373040231095"],
+    ["Magic Potion", "5294475296097985110"],
+    ["Love Potion", "5296319202867569954"],
+    ["Crystal Ball", "5296408130165434029"],
+    ["Astral Shard", "5294202441120638009"],
+    ["Ion Gem", "5294460341021862670"],
+    ["Eternal Candle", "5294022250062703366"],
+    ["Love Candle", "5294072196237386909"],
+    ["Eternal Rose", "5294409398414764955"],
+    ["Precious Peach", "5294251085920233518"],
+    ["Perfume Bottle", "5294260161186127696"],
+    ["Sakura Flower", "5294490169569732285"],
+    ["Santa Hat", "5294178625526982264"],
+    ["Snow Mittens", "5294083354562422010"],
+    ["Snow Globe", "5294122623448411968"],
+    ["Jingle Bells", "5296704152196376592"],
+    ["Sleigh Bell", "5294326496956016271"],
+    ["Winter Wreath", "5294179776578216709"],
+    ["Ginger Cookie", "5296605986423859518"],
+    ["Cookie Heart", "5296408950504186559"],
+    ["Algorithm Cup", "5449505439182007199"],
+    ["Intelligence Cup", "5237933507640073006"],
+    ["Myth Mask", "5199453551310441401"],
+    ["Flying Broom", "5294021605817608143"],
+    ["Hanging Star", "5294256059492360435"],
+    ["Top Hat", "5357421327470847015"],
+    ["Desk Calendar", "5294536301813458471"],
+    ["Record Player", "5296356358629646853"],
+    ["Tama Gadget", "5294428807371975193"],
+    ["Timeless Book", "5307534839946182151"],
+    ["Star Notepad", "5294290067043413049"],
+    ["Jack in the box", "5429600722486327312"],
+    ["Party sparkler", "5294406409117524942"],
   ];
 
   let pickedType = "";
@@ -2112,4 +2112,139 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV6);
   else initV6();
+})();
+
+
+/* === Paidsgame v7: Portal Dropdowns (never hidden), Rent/Fragment Smooth Img Fallback, Language Switcher (Always Opens EN) === */
+(function () {
+  function portalDropdownsToBody() {
+    ["giftTypeDropdownMenu", "giftModelDropdownMenu", "giftBgDropdownMenu"].forEach((id) => {
+      const m = document.getElementById(id);
+      if (m && m.parentElement !== document.body) {
+        document.body.appendChild(m);
+      }
+    });
+  }
+
+  const I18N = {
+    en: {
+      market: "Market", giveaway: "Giveaway", gifts: "Gifts", newyear: "New Year", storage: "Storage",
+      marketplace: "Marketplace", buy_gifts: "Buy Gifts", rent_gift: "Rent Gift", frag_gift: "Buy Fragment Gift",
+      gift_type: "Gift Type", model: "Model", background: "Background", search_ph: "Search / #",
+      convert: "Convert to gram", launch_gw: "Launch Giveaway", active_gw: "Active Giveaways",
+      my_rented: "My Rented", storage_title: "Storage & Inventory", load_more: "Load More Fragment Gifts",
+      buy: "Buy", rent: "Rent", connect: "Connect",
+    },
+    ru: {
+      market: "Маркет", giveaway: "Розыгрыш", gifts: "Подарки", newyear: "Новый год", storage: "Хранилище",
+      marketplace: "Маркетплейс", buy_gifts: "Купить подарки", rent_gift: "Аренда", frag_gift: "Fragment подарки",
+      gift_type: "Тип подарка", model: "Модель", background: "Фон", search_ph: "Поиск / #",
+      convert: "В gram", launch_gw: "Запустить розыгрыш", active_gw: "Активные розыгрыши",
+      my_rented: "Моя аренда", storage_title: "Хранилище", load_more: "Загрузить ещё",
+      buy: "Купить", rent: "Арендовать", connect: "Подключить",
+    },
+    uk: {
+      market: "Маркет", giveaway: "Розіграш", gifts: "Подарунки", newyear: "Новий рік", storage: "Сховище",
+      marketplace: "Маркетплейс", buy_gifts: "Купити подарунки", rent_gift: "Оренда", frag_gift: "Fragment подарунки",
+      gift_type: "Тип подарунка", model: "Модель", background: "Фон", search_ph: "Пошук / #",
+      convert: "В gram", launch_gw: "Запустити розіграш", active_gw: "Активні розіграші",
+      my_rented: "Моя оренда", storage_title: "Сховище", load_more: "Завантажити ще",
+      buy: "Купити", rent: "Орендувати", connect: "Підключити",
+    },
+    zh: {
+      market: "市场", giveaway: "抽奖", gifts: "礼物", newyear: "新年", storage: "仓库",
+      marketplace: "市场", buy_gifts: "购买礼物", rent_gift: "租赁礼物", frag_gift: "Fragment 礼物",
+      gift_type: "礼物类型", model: "模型", background: "背景", search_ph: "搜索 / #",
+      convert: "兑换为 gram", launch_gw: "发起抽奖", active_gw: "进行中的抽奖",
+      my_rented: "我的租赁", storage_title: "仓库与库存", load_more: "加载更多",
+      buy: "购买", rent: "租赁", connect: "连接",
+    },
+  };
+
+  function applyLang(code) {
+    const t = I18N[code] || I18N.en;
+    document.querySelectorAll(".lang-pill").forEach((b) => b.classList.toggle("active", b.dataset.lang === code));
+    const navMap = { market: t.market, giveaway: t.giveaway, all: t.gifts, newyear: t.newyear, storage: t.storage };
+    document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+      const sp = btn.querySelector("span:last-child");
+      if (sp && navMap[btn.dataset.tab]) sp.textContent = navMap[btn.dataset.tab];
+    });
+    const setTxt = (sel, val) => { const el = document.querySelector(sel); if (el) el.textContent = val; };
+    setTxt("#tab-market .section-head h2", t.marketplace);
+    setTxt('[data-gift-mode="buy"] span:last-child', t.buy_gifts);
+    setTxt('[data-gift-mode="rent"] span:last-child', t.rent_gift);
+    setTxt('[data-gift-mode="fragment"] span:last-child', t.frag_gift);
+    setTxt("#giftTypeBtnLabel", t.gift_type);
+    setTxt("#giftModelBtnLabel", t.model);
+    setTxt("#giftBgBtnLabel", t.background);
+    setTxt("#convertRainBtn", t.convert);
+    setTxt("#createGwBtn", t.launch_gw);
+    setTxt("#tab-giveaway > .section-head:last-of-type h2", t.active_gw);
+    setTxt("#tab-storage > .section-head:first-of-type h2", t.storage_title);
+    setTxt("#fragLoadMoreBtn", t.load_more);
+    const sInp = document.getElementById("giftSearchInput");
+    if (sInp) sInp.placeholder = t.search_ph;
+  }
+
+  const LANG_EMOJI = {
+    en: "5431782733376399004",
+    ru: "5447309366568953338",
+    uk: "5449408995691341691",
+    zh: "5229192892710402006",
+  };
+
+  function initV7() {
+    portalDropdownsToBody();
+    const lBtn = document.getElementById("langMenuBtn");
+    const lMenu = document.getElementById("langDropdownMenu");
+    const lEmoji = document.getElementById("langBtnEmoji");
+    if (lMenu && lMenu.parentElement !== document.body) document.body.appendChild(lMenu);
+
+    const setLang = (code) => {
+      applyLang(code);
+      if (lMenu) {
+        lMenu.querySelectorAll("[data-lang]").forEach((r) => r.classList.toggle("active", r.dataset.lang === code));
+        lMenu.classList.remove("open");
+      }
+      if (lEmoji && LANG_EMOJI[code] && typeof window.__renderTgEmoji === "function") {
+        lEmoji.innerHTML = "";
+        delete lEmoji.dataset.emojiDone;
+        window.__renderTgEmoji(lEmoji, LANG_EMOJI[code]);
+      }
+    };
+
+    // Always open in English on every launch
+    setLang("en");
+
+    if (lBtn && lMenu) {
+      lBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        document.querySelectorAll(".gf-dropdown-menu.open").forEach((m) => { if (m !== lMenu) m.classList.remove("open"); });
+        const open = lMenu.classList.toggle("open");
+        if (open) {
+          const rect = lBtn.getBoundingClientRect();
+          lMenu.style.top = `${Math.min(window.innerHeight - 210, rect.bottom + 6)}px`;
+          lMenu.style.left = `${Math.max(10, Math.min(window.innerWidth - 172, rect.left - 80))}px`;
+          if (typeof window.__renderTgEmoji === "function") {
+            lMenu.querySelectorAll("[data-tg-emoji]").forEach((el) => window.__renderTgEmoji(el, el.getAttribute("data-tg-emoji")));
+          }
+        }
+      });
+      document.addEventListener("click", (e) => {
+        if (!lMenu.contains(e.target) && !lBtn.contains(e.target)) lMenu.classList.remove("open");
+      });
+      lMenu.querySelectorAll("[data-lang]").forEach((row) => {
+        row.addEventListener("click", () => setLang(row.dataset.lang || "en"));
+      });
+    }
+    // Hide broken images gracefully inside NFT cards
+    document.addEventListener("error", (e) => {
+      if (e.target && e.target.tagName === "IMG" && e.target.closest(".nft-scroll-card")) {
+        e.target.style.opacity = "0.18";
+      }
+    }, true);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV7);
+  else initV7();
 })();
