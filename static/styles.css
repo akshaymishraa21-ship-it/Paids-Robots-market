@@ -448,3 +448,148 @@ html, body {
   transition: none !important;
   animation: none !important;
 }
+
+/* === v3 Updates: Flat Diamond, Horizontal NFT Scroll, Ticket Pill & Spin Modal === */
+.gram-diamond,
+.gram-diamond:hover,
+.gram-diamond:active,
+.gram-diamond:focus,
+[data-tg-emoji="5256103955196321628"],
+[data-tg-emoji="5256103955196321628"]:hover,
+[data-tg-emoji="5256103955196321628"]:active,
+[data-tg-emoji="5310175153911541848"],
+[data-tg-emoji="5310175153911541848"]:hover,
+[data-tg-emoji="5310175153911541848"]:active {
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+  perspective: none !important;
+  pointer-events: none !important;
+}
+
+.top-right-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ticket-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.history-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+.nft-scroll-line {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 8px 2px 14px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nft-scroll-line::-webkit-scrollbar {
+  height: 4px;
+}
+
+.nft-scroll-line::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+.nft-scroll-card {
+  flex: 0 0 182px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+}
+
+.nft-scroll-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nft-scroll-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.nft-scroll-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nft-scroll-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-actions .glass-btn {
+  padding: 7px 10px;
+  font-size: 11.5px;
+  width: 100%;
+}
+
+.game-btn {
+  background: rgba(92, 184, 255, 0.16);
+  border-color: rgba(133, 194, 255, 0.42);
+}
+
+.spin-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.spin-box input[type="range"] {
+  width: 100%;
+  accent-color: #5cb8ff;
+}
+
+.community-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.community-links .glass-btn {
+  flex: 1 1 130px;
+  text-align: center;
+  text-decoration: none;
+}
