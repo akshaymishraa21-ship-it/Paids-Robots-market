@@ -493,6 +493,24 @@ async def handle_order_fulfill_cb(cb: CallbackQuery):
 
 
 # --- NEW: /RAIN & /AIRDROP (WORKS WITHOUT ADMIN RIGHTS) ---
+
+
+@dp.message(Command("luck"))
+async def cmd_luck(message: Message):
+    pct = random.randint(0, 100)
+    uname = html.escape(message.from_user.username or message.from_user.first_name or "user")
+    if pct >= 50:
+        badge = '<tg-emoji emoji-id="5771742790857788761">🔥</tg-emoji>'
+        label = "Good luck!"
+    else:
+        bad_id = random.choice(["5206608739192292516", "5370712413005945913"])
+        badge = f'<tg-emoji emoji-id="{bad_id}">😔</tg-emoji>'
+        label = "Bad luck..."
+    await message.reply(
+        f"{badge} @{uname}, your luck is <b>{pct}%</b> — {label}",
+        parse_mode="HTML",
+    )
+
 @dp.message(Command("rain"))
 async def cmd_rain(message: Message):
     if is_under_maintenance(message.from_user):
