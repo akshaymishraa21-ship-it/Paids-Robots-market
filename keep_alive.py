@@ -292,9 +292,30 @@ def api_topup_verify():
 
 
 
+def _ton_addr_to_raw(addr: str) -> str:
+    """Normalizes friendly UQ.../EQ... or raw 0:... TON address to lowercase raw 'wc:hex'."""
+    a = (addr or "").strip()
+    if not a:
+        return ""
+    if ":" in a and len(a.split(":")[1]) == 64:
+        return a.lower()
+    try:
+        padded = a.replace("-", "+").replace("_", "/")
+        padded += "=" * ((4 - len(padded) % 4) % 4)
+        raw = base64.b64decode(padded)
+        if len(raw) >= 34:
+            wc = raw[1]
+            if wc > 127:
+                wc -= 256
+            return f"{wc}:{raw[2:34].hex()}".lower()
+    except Exception:
+        pass
+    return a.lower()
+
+
 @app.route("/api/topup/auto-verify", methods=["POST"])
 def api_topup_auto_verify():
-    """Automatically detects the user's confirmed incoming TON transfer on-chain without needing a manual tx hash."""
+    """Auto-detects confirmed incoming TON or Gram Jetton transfer on-chain (no manual tx hash needed)."""
     import time
     user = _get_auth_user()
     if not user:
@@ -302,44 +323,107 @@ def api_topup_auto_verify():
     uid = int(user["id"])
     uname = user.get("username") or user.get("first_name") or str(uid)
     data = request.get_json(silent=True) or {}
-    sender_wallet = (data.get("sender_wallet") or "").strip().lower()
+    sender_wallet_raw = _ton_addr_to_raw(data.get("sender_raw") or data.get("sender_wallet") or "")
     try:
-        expected_amount = float(data.get("amount", 0))
+        expected_amount = float(data.get("amount", 0) or 0)
     except (TypeError, ValueError):
         expected_amount = 0.0
 
     deposit_addr = _resolve_ton_address(DEPOSIT_ADDRESS)
+    deposit_raw = _ton_addr_to_raw(deposit_addr)
     if not deposit_addr:
         return jsonify({"ok": False, "error": "Deposit address not configured"}), 500
 
-    # Poll TonAPI briefly for the incoming transfer to show up on-chain
+    print(f"[AUTO_TOPUP] uid={uid} expected={expected_amount} sender_raw={sender_wallet_raw} deposit_raw={deposit_raw}", flush=True)
+
     matched_tx = None
     received_ton = 0.0
+    credited_override_gram = None
     now_ts = int(time.time())
-    for attempt in range(5):
+
+    for attempt in range(4):
         try:
+            # 1) Check TonAPI account events (covers BOTH native TON transfers AND Gram Jetton transfers!)
+            ev_r = requests.get(
+                f"https://tonapi.io/v2/accounts/{deposit_addr}/events",
+                params={"limit": 15},
+                timeout=6,
+            )
+            if ev_r.ok:
+                events = ev_r.json().get("events") or []
+                for ev in events:
+                    ev_id = (ev.get("event_id") or "").strip()
+                    ts = int(ev.get("timestamp") or 0)
+                    if not ev_id or (now_ts - ts) > 3600:
+                        continue
+                    for act in (ev.get("actions") or []):
+                        atype = act.get("type") or ""
+                        if atype == "TonTransfer":
+                            tt = act.get("TonTransfer") or {}
+                            rec_r = _ton_addr_to_raw((tt.get("recipient") or {}).get("address") or "")
+                            snd_r = _ton_addr_to_raw((tt.get("sender") or {}).get("address") or "")
+                            amt_ton = round(int(tt.get("amount") or 0) / 1e9, 6)
+                            if amt_ton <= 0 or (deposit_raw and rec_r and rec_r != deposit_raw):
+                                continue
+                            s_match = bool(sender_wallet_raw and snd_r and snd_r == sender_wallet_raw)
+                            a_match = expected_amount > 0 and abs(amt_ton - expected_amount) <= max(0.01, expected_amount * 0.05)
+                            if s_match or a_match:
+                                conn, cursor = get_db()
+                                cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (ev_id,))
+                                already = cursor.fetchone()
+                                conn.close()
+                                if not already:
+                                    matched_tx = ev_id
+                                    received_ton = amt_ton
+                                    break
+                        elif atype == "JettonTransfer":
+                            jt = act.get("JettonTransfer") or {}
+                            jetton_info = jt.get("jetton") or {}
+                            symbol = str(jetton_info.get("symbol") or "").upper()
+                            decimals = int(jetton_info.get("decimals") or 9)
+                            rec_r = _ton_addr_to_raw((jt.get("recipient") or {}).get("address") or "")
+                            snd_r = _ton_addr_to_raw((jt.get("sender") or {}).get("address") or "")
+                            amt_tok = round(int(jt.get("amount") or 0) / (10 ** decimals), 4)
+                            if amt_tok <= 0 or (deposit_raw and rec_r and rec_r != deposit_raw):
+                                continue
+                            s_match = bool(sender_wallet_raw and snd_r and snd_r == sender_wallet_raw)
+                            a_match = expected_amount > 0 and abs(amt_tok - expected_amount) <= max(0.05, expected_amount * 0.05)
+                            if (s_match or a_match) and ("GRAM" in symbol or not symbol):
+                                conn, cursor = get_db()
+                                cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (ev_id,))
+                                already = cursor.fetchone()
+                                conn.close()
+                                if not already:
+                                    matched_tx = ev_id
+                                    received_ton = 0.0
+                                    credited_override_gram = amt_tok
+                                    break
+                    if matched_tx:
+                        break
+            if matched_tx:
+                break
+
+            # 2) Fallback: check raw blockchain transactions
             r = requests.get(
                 f"https://tonapi.io/v2/blockchain/accounts/{deposit_addr}/transactions",
                 params={"limit": 15},
                 timeout=6,
             )
             if r.ok:
-                txs = r.json().get("transactions") or []
-                for tx in txs:
+                for tx in (r.json().get("transactions") or []):
                     tx_hash = (tx.get("hash") or "").strip()
                     utime = int(tx.get("utime") or 0)
-                    if not tx_hash or (now_ts - utime) > 1800:
+                    if not tx_hash or (now_ts - utime) > 3600:
                         continue
                     in_msg = tx.get("in_msg") or {}
                     val_nano = int(in_msg.get("value") or 0)
                     if val_nano <= 0:
                         continue
-                    src_addr = ((in_msg.get("source") or {}).get("address") or "").strip().lower()
+                    src_r = _ton_addr_to_raw((in_msg.get("source") or {}).get("address") or "")
                     amt_ton = round(val_nano / 1e9, 6)
-                    # Check if sender matches (if provided) or amount closely matches
-                    sender_match = bool(sender_wallet and src_addr and (src_addr == sender_wallet or sender_wallet in src_addr))
-                    amount_match = expected_amount > 0 and abs(amt_ton - expected_amount) <= max(0.005, expected_amount * 0.02)
-                    if not (sender_match or amount_match):
+                    s_match = bool(sender_wallet_raw and src_r and src_r == sender_wallet_raw)
+                    a_match = expected_amount > 0 and abs(amt_ton - expected_amount) <= max(0.01, expected_amount * 0.05)
+                    if not (s_match or a_match):
                         continue
                     conn, cursor = get_db()
                     cursor.execute("SELECT 1 FROM processed_txs WHERE tx_hash=?", (tx_hash,))
@@ -351,24 +435,27 @@ def api_topup_auto_verify():
                         break
             if matched_tx:
                 break
-        except Exception:
-            pass
-        if attempt < 4:
+        except Exception as exc:
+            print(f"[AUTO_TOPUP] poll error: {exc}", flush=True)
+        if attempt < 3:
             time.sleep(2.5)
 
     if not matched_tx:
-        return jsonify({"ok": False, "pending": True, "error": "Payment still confirming on-chain. Wait 10s or tap Topup Balance."}), 202
+        print(f"[AUTO_TOPUP] pending uid={uid}", flush=True)
+        return jsonify({"ok": False, "pending": True, "error": "Payment still confirming on-chain — checking again automatically..."}), 202
 
-    # Credit actual received amount atomically with idempotency lock in processed_txs
-    prices = get_live_prices()
-    gram_amount = received_ton
-    try:
-        ton_usd = float(prices.get("ton_usd") or prices.get("gram_usd") or 1.0)
-        gram_usd = float(prices.get("gram_usd") or ton_usd or 1.0)
-        if gram_usd > 0 and ton_usd > 0:
-            gram_amount = round(received_ton * (ton_usd / gram_usd), 4)
-    except Exception:
-        gram_amount = round(received_ton, 4)
+    if credited_override_gram is not None:
+        gram_amount = round(float(credited_override_gram), 4)
+    else:
+        prices = get_live_prices()
+        gram_amount = received_ton
+        try:
+            ton_usd = float(prices.get("ton_usd") or prices.get("gram_usd") or 1.0)
+            gram_usd = float(prices.get("gram_usd") or ton_usd or 1.0)
+            if gram_usd > 0 and ton_usd > 0:
+                gram_amount = round(received_ton * (ton_usd / gram_usd), 4)
+        except Exception:
+            gram_amount = round(received_ton, 4)
 
     with _db_lock:
         conn, cursor = get_db()
@@ -379,21 +466,15 @@ def api_topup_auto_verify():
         cursor.execute(
             "INSERT INTO processed_txs (tx_hash, user_id, sender_wallet, recipient, amount_ton, amount_gram, verified_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (matched_tx, uid, sender_wallet, DEPOSIT_ADDRESS, received_ton, gram_amount, datetime.utcnow().isoformat()),
-        )
-        cursor.execute(
-            "INSERT INTO user_wallets (user_id, username, gram_balance, rain_stars, demo_rain_stars, updated_at) "
-            "VALUES (?, ?, ?, 0.0, 0.0, ?) "
-            "ON CONFLICT(user_id) DO UPDATE SET gram_balance=ROUND(gram_balance + ?, 6), updated_at=excluded.updated_at",
-            (uid, uname, gram_amount, datetime.utcnow().isoformat(), gram_amount),
+            (matched_tx, uid, sender_wallet_raw, DEPOSIT_ADDRESS, received_ton, gram_amount, datetime.utcnow().isoformat()),
         )
         conn.commit()
-        cursor.execute("SELECT gram_balance FROM user_wallets WHERE user_id=?", (uid,))
-        new_bal = float(cursor.fetchone()["gram_balance"])
         conn.close()
 
-    log_history(uid, uname, "deposited", "Auto-verified Gram topup", f"+{gram_amount} gram")
-    _log_to_paidhat(f"💰 <b>Auto Topup / Deposit</b>\nUser: @{uname.lstrip('@')}\nAmount: <b>+{gram_amount} gram</b> ({received_ton} TON)")
+    ok, new_bal = atomic_adjust_gram_balance(uid, uname, gram_amount)
+    log_history(uid, uname, "deposited", "Auto-verified Gram topup", f"+{gram_amount}")
+    _log_to_paidhat(f"💰 <b>Auto Topup / Deposit</b>\nUser: @{uname.lstrip('@')}\nAmount: <b>+{gram_amount}</b>")
+    print(f"[AUTO_TOPUP] CREDITED uid={uid} +{gram_amount} -> bal={new_bal}", flush=True)
     return jsonify({"ok": True, "tx_hash": matched_tx, "credited_gram": gram_amount, "gram_balance": round(new_bal, 4)})
 
 
