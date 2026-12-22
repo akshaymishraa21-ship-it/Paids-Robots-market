@@ -110,6 +110,7 @@
 
   // --- Tabs ---
   function switchTab(tabName) {
+    document.body.classList.toggle("on-storage", tabName === "storage");
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     $("snowCanvas").classList.toggle("visible", tabName === "newyear");
@@ -1267,5 +1268,318 @@
     document.addEventListener("DOMContentLoaded", initV4);
   } else {
     initV4();
+  }
+})();
+
+
+/* === Paidsgame v5: 94 NFT Types (Exact Custom Emoji IDs), Banner Auto-Swipe, Earn Grams Fullscreen & Gift Mode Switcher === */
+(function () {
+  const NFT_TYPES = [
+    ["Plush Pepe", "5424953443317998789"],
+    ["Resistance Dog", "5357122170113797209"],
+    ["Scared Cat", "5294226540182136848"],
+    ["Jelly Bunny", "5294433321382604037"],
+    ["Bunny Muffin", "5357433941789797685"],
+    ["Toy Bear", "5296247210625755745"],
+    ["Kissed Frog", "5294420144422938617"],
+    ["Pet Snake", "5294539733492326706"],
+    ["Snake Box", "5294352275349727298"],
+    ["Lunar Snake", "5294473217333816365"],
+    ["Neko Helmet", "5357527194119729439"],
+    ["Snoop Dogg", "5438343910101381922"],
+    ["Khabib's Papakha", "5265000004992402454"],
+    ["Chill Flame", "5422541471288950420"],
+    ["Vice Cream", "5424839974577019568"],
+    ["Ice Cream", "5321504719292630445"],
+    ["Lol Pop", "5294374037949017337"],
+    ["Happy Brownie", "5429319870279875032"],
+    ["Whip Cupcake", "5999272209531541557"],
+    ["Instant Ramen", "5431414916672151690"],
+    ["Candy Cane", "5294179922607107797"],
+    ["Fresh Socks", "5321449198250394523"],
+    ["Pool Float", "5258467604548318339"],
+    ["Xmas Stocking", "5296503542863914083"],
+    ["Holiday Drink", "5294152950212488707"],
+    ["Spiced Wine", "5294503363709264657"],
+    ["Hypno Lollipop", "5251680495363712449"],
+    ["B-Day Candle", "5294022250062703366"],
+    ["Mood Pack", "5309924276281837193"],
+    ["Big Year", "5294502156823456113"],
+    ["Spring Basket", "5197698786587080211"],
+    ["Easter Egg", "5197427559402335156"],
+    ["Homemade Cake", "5294481347706905801"],
+    ["Skull Flower", "5294392837020870268"],
+    ["Mad Pumpkin", "5294323842666227457"],
+    ["Voodoo Doll", "5393451614843467174"],
+    ["Spy Agaric", "5294047418571056509"],
+    ["Witch Hat", "5294407942420850746"],
+    ["Jester Hat", "5294234752159607809"],
+    ["Evil Eye", "5294271804842469571"],
+    ["Sharp Tongue", "5294223327546599315"],
+    ["Trapped Heart", "5294002579112487045"],
+    ["Hex Pot", "5293999143138649509"],
+    ["Electric Skull", "5293995333502659023"],
+    ["Durov's Cap", "5294406460657133642"],
+    ["Durov's Glasses", "5294329013806852963"],
+    ["Heart Locket", "5294434605577820591"],
+    ["Diamond Ring", "5352754531971132486"],
+    ["Gem Signet", "6102775780289287243"],
+    ["Signet Ring", "5294138656561326408"],
+    ["Bonded Ring", "5296322591596766337"],
+    ["Nail Bracelet", "5323313411625348624"],
+    ["Light Sword", "5294447494774678466"],
+    ["Swiss Watch", "5294409866566199716"],
+    ["Mini Oscar", "5438548896005520451"],
+    ["Swag Bag", "5294445901341811600"],
+    ["Loot Bag", "5323292194486903352"],
+    ["Bow Tie", "5294244098008444529"],
+    ["Vintage Cigar", "5294180699996186933"],
+    ["Berry Box", "5438244872450505366"],
+    ["Snoop Cigar", "5296612373040231095"],
+    ["Genie Lamp", "5294475296097985110"],
+    ["Magic Potion", "5296319202867569954"],
+    ["Love Potion", "5296408130165434029"],
+    ["Crystal Ball", "5294202441120638009"],
+    ["Astral Shard", "5294460341021862670"],
+    ["Ion Gem", "5294022250062703366"],
+    ["Eternal Candle", "5294072196237386909"],
+    ["Love Candle", "5294409398414764955"],
+    ["Eternal Rose", "5294251085920233518"],
+    ["Precious Peach", "5294260161186127696"],
+    ["Perfume Bottle", "5294490169569732285"],
+    ["Sakura Flower", "5294178625526982264"],
+    ["Santa Hat", "5294083354562422010"],
+    ["Snow Mittens", "5294122623448411968"],
+    ["Snow Globe", "5296704152196376592"],
+    ["Jingle Bells", "5294326496956016271"],
+    ["Sleigh Bell", "5294179776578216709"],
+    ["Winter Wreath", "5296605986423859518"],
+    ["Ginger Cookie", "5296408950504186559"],
+    ["Cookie Heart", "5449505439182007199"],
+    ["Algorithm Cup", "5237933507640073006"],
+    ["Intelligence Cup", "5199453551310441401"],
+    ["Myth Mask", "5294021605817608143"],
+    ["Flying Broom", "5294256059492360435"],
+    ["Hanging Star", "5357421327470847015"],
+    ["Top Hat", "5294536301813458471"],
+    ["Desk Calendar", "5296356358629646853"],
+    ["Record Player", "5294428807371975193"],
+    ["Tama Gadget", "5307534839946182151"],
+    ["Timeless Book", "5294290067043413049"],
+    ["Star Notepad", "5429600722486327312"],
+    ["Jack in the box", "5294406409117524942"],
+    ["Party sparkler", ""],
+  ];
+
+  const tg = () => window.Telegram && window.Telegram.WebApp;
+  const authHeaders = () => {
+    const h = { "Content-Type": "application/json" };
+    const initData = tg()?.initData || "";
+    if (initData) h["X-Telegram-Init-Data"] = initData;
+    return h;
+  };
+  let selectedType = "";
+
+  function hydrateEmojis(root) {
+    if (!root || typeof window.__renderTgEmoji !== "function") return;
+    root.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+      if (el.dataset.v5Hydrated) return;
+      el.dataset.v5Hydrated = "1";
+      const eid = el.getAttribute("data-tg-emoji");
+      if (eid) window.__renderTgEmoji(el, eid);
+    });
+  }
+
+  function personalRefLink() {
+    const uid = tg()?.initDataUnsafe?.user?.id || "";
+    return uid ? `https://t.me/Paidsgame?start=ref_${uid}` : "https://t.me/Paidsgame";
+  }
+
+  function openEarnGrams() {
+    const inp = document.getElementById("personalRefLinkInput");
+    if (inp) inp.value = personalRefLink();
+    const modal = document.getElementById("earnGramsModal");
+    if (modal) {
+      modal.classList.add("open");
+      hydrateEmojis(modal);
+    }
+  }
+
+  function setupBannerAutoSwipe() {
+    const track = document.querySelector(".banner-track");
+    if (!track) return;
+    let paused = false;
+    track.addEventListener("touchstart", () => { paused = true; }, { passive: true });
+    track.addEventListener("touchend", () => { setTimeout(() => { paused = false; }, 3000); }, { passive: true });
+    track.addEventListener("pointerdown", () => { paused = true; });
+    track.addEventListener("pointerup", () => { setTimeout(() => { paused = false; }, 3000); });
+    setInterval(() => {
+      if (paused || track.scrollWidth <= track.clientWidth + 10) return;
+      const step = Math.max(240, track.clientWidth * 0.82);
+      const next = track.scrollLeft + step;
+      track.scrollTo({ left: next >= track.scrollWidth - 20 ? 0 : next, behavior: "smooth" });
+    }, 4000);
+  }
+
+  function setupGiftModes() {
+    const panels = {
+      buy: document.getElementById("giftBuyPanel"),
+      rent: document.getElementById("giftRentPanel"),
+      fragment: document.getElementById("giftFragPanel"),
+    };
+    const btns = document.querySelectorAll("[data-gift-mode]");
+    btns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.giftMode || "buy";
+        btns.forEach((b) => b.classList.toggle("active", b === btn));
+        Object.keys(panels).forEach((k) => {
+          if (panels[k]) panels[k].style.display = k === mode ? "block" : "none";
+        });
+      });
+    });
+  }
+
+  async function loadBuyGiftsFiltered() {
+    const shopEl = document.getElementById("shop-scroll");
+    if (!shopEl) return;
+    const q = (document.getElementById("giftSearchInput")?.value || "").trim().toLowerCase();
+    try {
+      const r = await fetch("/api/nft-market", { headers: authHeaders() });
+      const d = await r.json();
+      let items = d.items || [];
+      if (selectedType) {
+        const st = selectedType.toLowerCase();
+        items = items.filter((it) =>
+          `${it.title || ""} ${it.collection_name || ""} ${it.model_name || ""}`.toLowerCase().includes(st)
+        );
+      }
+      if (q) {
+        items = items.filter((it) =>
+          `${it.id || ""} ${it.number || ""} ${it.title || ""} ${it.collection_name || ""} ${it.model_name || ""}`.toLowerCase().includes(q)
+        );
+      }
+      if (!items.length) {
+        shopEl.innerHTML = `<div class="small-note" style="padding:12px;">No listed ${selectedType || "NFT"} gifts yet.</div>`;
+        return;
+      }
+      shopEl.innerHTML = items.map((item) => {
+        const title = item.title || item.name || "NFT Gift";
+        const img = item.preview_image || item.image_url || "";
+        const price = Number(item.listing_price_gram || item.price_gram || 0);
+        const imgHtml = img
+          ? `<img src="${img}" alt="${title}" loading="lazy" />`
+          : `<div style="width:100%;aspect-ratio:1/1;border-radius:12px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:32px;">🎁</div>`;
+        const payload = JSON.stringify({ source: "shop", id: item.id, title, price_gram: price, url: item.gift_url || "", image: img }).replace(/"/g, "&quot;");
+        return `
+          <div class="nft-scroll-card glass">
+            ${imgHtml}
+            <div class="nft-scroll-meta">
+              <span class="nft-scroll-title">${title}</span>
+              <span class="nft-scroll-price">${Number(price.toFixed(2))} <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span></span>
+            </div>
+            <div class="card-actions">
+              <button class="glass-btn primary" data-v4-buy="${payload}" type="button">Buy</button>
+              <button class="glass-btn game-btn" data-v4-spin="${payload}" type="button">Try Game to Win</button>
+            </div>
+          </div>`;
+      }).join("");
+      hydrateEmojis(shopEl);
+    } catch (_) {}
+  }
+
+  function renderNftTypesBar() {
+    const el = document.getElementById("nftTypesScroll");
+    if (!el) return;
+    el.innerHTML = NFT_TYPES.map(([name, eid]) => {
+      const icon = eid
+        ? `<span class="tg-emoji-box nft-type-emoji" data-tg-emoji="${eid}" style="pointer-events:none;"></span>`
+        : `<span class="nft-type-emoji">✨</span>`;
+      const safe = name.replace(/"/g, "&quot;");
+      return `<button class="nft-type-chip ${selectedType === name ? "active" : ""}" data-nft-type="${safe}" type="button">${icon}<span>${name}</span></button>`;
+    }).join("");
+    hydrateEmojis(el);
+    el.querySelectorAll("[data-nft-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedType = btn.dataset.nftType || "";
+        el.querySelectorAll("[data-nft-type]").forEach((b) => b.classList.toggle("active", b === btn));
+        const head = document.getElementById("selectedNftTypeHeading");
+        const clr = document.getElementById("clearNftTypeBtn");
+        if (head) head.textContent = selectedType || "Buy Gifts";
+        if (clr) clr.style.display = selectedType ? "inline-flex" : "none";
+        loadBuyGiftsFiltered();
+      });
+    });
+  }
+
+  function enhanceOwnerUserHistory() {
+    const origOpen = window.__openUserHistory;
+    window.__openUserHistory = async (targetUid, label) => {
+      const modal = document.getElementById("userHistoryModal");
+      const title = document.getElementById("userHistoryTitle");
+      const list = document.getElementById("userHistoryList");
+      if (title) title.textContent = `History: @${String(label || targetUid).replace(/^@/, "")}`;
+      if (modal) modal.classList.add("open");
+      if (!list) return;
+      list.innerHTML = `<div class="small-note">Loading full details...</div>`;
+      try {
+        const r = await fetch(`/api/history/user/${targetUid}`, { headers: authHeaders() });
+        const d = await r.json();
+        if (!d.ok) { list.innerHTML = `<div class="small-note">${d.error || "Owner only"}</div>`; return; }
+        let html = "";
+        if (d.profile) {
+          html += `<div class="card glass" style="margin-bottom:8px;padding:10px;">
+            <div class="small-note"><strong>Balance:</strong> ${d.profile.gram_balance} | <strong>Tickets:</strong> ${d.profile.tickets}</div>
+            <div class="small-note"><strong>Connected Wallet:</strong> <code>${d.profile.connected_wallet || "none"}</code></div>
+          </div>`;
+        }
+        if (d.deposits && d.deposits.length) {
+          html += `<div class="small-note" style="font-weight:700;margin:4px 0;">Top-Up Wallets (${d.deposits.length})</div>`;
+          html += d.deposits.map((t) => `<div class="card glass" style="padding:8px;margin-bottom:4px;"><div class="small-note">+${t.amount_gram} (${t.amount_ton} TON) • ${t.verified_at}</div><div class="small-note">From: <code>${t.sender_wallet}</code></div></div>`).join("");
+        }
+        html += `<div class="small-note" style="font-weight:700;margin:6px 0 4px;">All Activity (${(d.items || []).length})</div>`;
+        html += (d.items || []).map((it) => `<div class="card glass" style="padding:8px;margin-bottom:4px;"><div class="small-note"><strong>${it.action}</strong> ${it.amount_label || ""}</div><div class="small-note">${it.details || ""} • ${it.created_at}</div></div>`).join("") || `<div class="small-note">No activity yet.</div>`;
+        list.innerHTML = html;
+      } catch (_) {
+        if (typeof origOpen === "function") origOpen(targetUid, label);
+      }
+    };
+  }
+
+  function initV5() {
+    document.getElementById("userAvatarBox")?.addEventListener("click", openEarnGrams);
+    document.getElementById("shareEarnBtn")?.addEventListener("click", openEarnGrams);
+    document.getElementById("copyRefLinkBtn")?.addEventListener("click", () => {
+      const link = personalRefLink();
+      navigator.clipboard?.writeText(link).catch(() => {});
+      try { tg()?.showAlert?.("Referral link copied!"); } catch (_) {}
+    });
+    document.getElementById("shareRefLinkBtn")?.addEventListener("click", () => {
+      const link = personalRefLink();
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Join Paidsgame & win Grams!")}`;
+      if (tg()?.openTelegramLink) tg().openTelegramLink(shareUrl);
+      else window.open(shareUrl, "_blank");
+    });
+    document.getElementById("clearNftTypeBtn")?.addEventListener("click", () => {
+      selectedType = "";
+      document.querySelectorAll("[data-nft-type]").forEach((b) => b.classList.remove("active"));
+      const head = document.getElementById("selectedNftTypeHeading");
+      const clr = document.getElementById("clearNftTypeBtn");
+      if (head) head.textContent = "Buy Gifts";
+      if (clr) clr.style.display = "none";
+      loadBuyGiftsFiltered();
+    });
+    document.getElementById("giftSearchInput")?.addEventListener("input", loadBuyGiftsFiltered);
+
+    setupBannerAutoSwipe();
+    setupGiftModes();
+    renderNftTypesBar();
+    enhanceOwnerUserHistory();
+    hydrateEmojis(document.body);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initV5);
+  } else {
+    initV5();
   }
 })();
