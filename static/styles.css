@@ -1095,48 +1095,47 @@ body.on-storage .top-bar { display: none !important; }
 }
 
 
-/* === Performance Patch: Android & iOS Smooth 60fps === */
-.modal-backdrop {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: rgba(0, 4, 14, 0.80) !important;
+/* === v10: Instant Tap + Ultra-Smooth Rent/Fragment + Red Fetching Buttons === */
+.glass-btn, .nav-item, .cat-card, .nft-type-chip, .gf-type-row {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
 }
-
-.friend-emoji,
-.splash-logo-svg,
-.topbar-pm-svg {
-  filter: none !important;
+.nft-grid-3 .nft-scroll-card,
+.nft-grid .nft-card,
+#storageList.storage-grid .storage-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 160px 230px;
 }
-
-.nft-scroll-card,
-.nft-card,
-.storage-card,
-.cat-card {
-  contain: layout style;
+.top-bar.glass, .bottom-nav.glass {
+  will-change: transform;
 }
-
-.card-diamond-svg {
-  width: 14px;
-  height: 14px;
-  display: inline-block;
+.gw-req-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
   flex-shrink: 0;
-  vertical-align: middle;
+  transition: opacity 0.15s ease, transform 0.12s ease;
 }
-
-/* Disable GPU-heavy blur completely on Android System WebView */
-body.platform-android .glass,
-body.platform-android .glass-strong,
-body.platform-android .top-bar.glass,
-body.platform-android .bottom-nav.glass,
-body.platform-android .modal-backdrop {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+.gw-req-btn.missing {
+  background: linear-gradient(135deg, #ff3b5c, #d92646);
+  box-shadow: 0 3px 10px rgba(255, 59, 92, 0.35);
 }
-body.platform-android .glass-strong,
-body.platform-android .top-bar.glass,
-body.platform-android .bottom-nav.glass {
-  background: rgba(11, 18, 34, 0.96) !important;
+.gw-req-btn.fetching {
+  background: linear-gradient(135deg, #ff3b5c, #ff6b81);
+  opacity: 0.88;
+  animation: gwPulse 0.9s ease-in-out infinite alternate;
 }
-body.platform-android .tab-panel {
-  animation: none !important;
+.gw-req-btn.joined {
+  background: linear-gradient(135deg, #2ed573, #1ea859);
+  box-shadow: 0 3px 10px rgba(46, 213, 115, 0.30);
+}
+@keyframes gwPulse {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
 }
