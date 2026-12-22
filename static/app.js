@@ -893,19 +893,28 @@
         </div>`;
       return;
     }
-    host.innerHTML = `<div class="nft-grid">${data.items.map((item) => `
-      <div class="nft-card glass">
+    host.innerHTML = data.items.map((item) => {
+      const safeTitle = String(item.title || "Gift").replace(/'/g, "");
+      const meta = [item.model_name, item.background_name || item.color_name, item.symbol_name || "Star"].filter(Boolean).join(" • ");
+      const priceLabel = item.for_sale
+        ? `${Number(item.listing_price_gram || 0).toFixed(2)} gram (${item.market_section || "buy"})`
+        : "Stored privately";
+      return `
+      <div class="nft-card storage-card">
         <div class="nft-img-wrap">
-          ${item.preview_image ? `<img src="${item.preview_image}" alt="" />` : `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/></svg>`}
+          ${item.preview_image ? `<img src="${item.preview_image}" loading="lazy" alt="${safeTitle}" />` : `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#7cb9ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="13" rx="2"/></svg>`}
         </div>
-        <div class="cat-title" style="font-size:12.5px;">${item.title}</div>
-        <div class="small-note">${item.model_name} • ${item.background_name || item.color_name} • ${item.symbol_name || "Star"}</div>
-        <div class="cat-price">${item.for_sale ? `${Number(item.listing_price_gram||0).toFixed(2)} gram (${item.market_section || "buy"})` : "Stored privately"}</div>
-        <div style="display:flex;gap:5px;margin-top:4px;">
-          <button class="glass-btn primary" style="flex:1;padding:6px;font-size:10.5px;" type="button" onclick="window.__listStorageNft(${item.id}, '${item.title.replace(/'/g, "")}', ${Number(item.listing_price_gram||1)})">List</button>
-          <button class="glass-btn" style="flex:1;padding:6px;font-size:10.5px;" type="button" onclick="window.__giveawayStorageNft('${item.title.replace(/'/g, "")}')">Giveaway</button>
+        <div class="storage-card-body">
+          <div class="storage-card-title">${item.title}</div>
+          <div class="storage-card-meta">${meta}</div>
+          <div class="storage-card-price">${priceLabel}</div>
         </div>
-      </div>`).join("")}</div>`;
+        <div class="storage-card-actions">
+          <button class="glass-btn primary" type="button" onclick="window.__listStorageNft(${item.id}, '${safeTitle}', ${Number(item.listing_price_gram || 1)})">List</button>
+          <button class="glass-btn" type="button" onclick="window.__giveawayStorageNft('${safeTitle}')">Giveaway</button>
+        </div>
+      </div>`;
+    }).join("");
   }
 
 
