@@ -694,3 +694,204 @@ body.on-storage .top-bar {
   justify-content: center;
   font-size: 72px;
 }
+
+/* === iOS Smooth Finishing & v6 Upgrades === */
+html, body {
+  -webkit-overflow-scrolling: touch;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+.glass, .glass-strong {
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  transform: translateZ(0);
+  will-change: transform;
+}
+.tab-panel {
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+.bottom-nav {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.glass-btn {
+  transition: transform 0.14s ease, opacity 0.14s ease, background 0.18s ease;
+}
+.glass-btn:active {
+  transform: scale(0.96);
+}
+.tg-emoji-nav { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.tg-emoji-xs { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Keep top bar visible on ALL tabs EXCEPT Storage */
+body.on-storage .top-bar { display: none !important; }
+#tab-storage { padding-top: 22px; }
+
+/* Stylish Founder Intro (top-left slide from left) */
+.founder-intro {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 14px;
+  z-index: 950;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-style: italic;
+  font-size: 13.5px;
+  letter-spacing: 0.4px;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 2px 10px rgba(92, 184, 255, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-48px, 0, 0);
+  transition: transform 0.85s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s ease;
+}
+.founder-intro span {
+  background: linear-gradient(90deg, #7cb9ff, #ffffff, #7cb9ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
+}
+.founder-intro.show {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.founder-intro.fade-out {
+  opacity: 0;
+  transform: translate3d(-16px, 0, 0);
+}
+
+/* Giveaway Days / Hours / Mins Row */
+.gw-dur-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mini-lbl {
+  display: block;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 3px;
+}
+.gw-join-btn.joined-green {
+  background: linear-gradient(135deg, #1ea866, #138a52) !important;
+  border-color: rgba(56, 229, 155, 0.55) !important;
+  color: #fff !important;
+}
+
+/* Unified Horizontal Filter Bar across Buy / Rent / Fragment */
+.gift-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 8px;
+  scrollbar-width: none;
+  position: relative;
+  z-index: 20;
+}
+.gift-filter-bar::-webkit-scrollbar { display: none; }
+.gf-item {
+  flex: 0 0 112px;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  border-radius: 12px !important;
+}
+.gf-dropdown-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.gf-drop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px !important;
+  font-size: 12px !important;
+  border-radius: 12px !important;
+  white-space: nowrap;
+}
+.gf-dropdown-menu {
+  display: none;
+  position: fixed;
+  top: 152px;
+  left: 14px;
+  width: 228px;
+  max-height: 310px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 16px;
+  padding: 6px;
+  z-index: 980;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+}
+.gf-dropdown-menu.open {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gf-type-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.gf-type-row:active, .gf-type-row.active {
+  background: rgba(92, 184, 255, 0.22);
+}
+
+/* 3-Column Vertical NFT Grid (Gifts & Storage) */
+.nft-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+.nft-grid-3 .nft-scroll-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 7px !important;
+  border-radius: 14px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.nft-grid-3 .nft-scroll-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.nft-grid-3 .nft-scroll-title {
+  font-size: 10.5px !important;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.nft-grid-3 .nft-scroll-price {
+  font-size: 10.5px !important;
+}
+.nft-grid-3 .card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 5px;
+}
+.nft-grid-3 .card-actions .glass-btn {
+  padding: 5px 4px !important;
+  font-size: 10px !important;
+  border-radius: 9px !important;
+}
+.storage-grid {
+  margin-top: 6px;
+}
