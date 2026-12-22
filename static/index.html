@@ -202,25 +202,54 @@
       <div id="giveawayList"></div>
     </section>
 
-    <!-- TAB 3: ALL (Clean: Filters -> NFT Gift Shop -> Fragment Gifts -> Paidsgame Rent) -->
+    <!-- TAB 3: GIFT (defaults to Buy Gifts open) -->
     <section id="tab-all" class="tab-panel">
-      <div id="dynamicFilterScroll" class="nft-scroll-line" style="padding:4px 2px 10px;"></div>
-
-      <div class="section-head"><h2>NFT Gift Shop</h2></div>
-      <div id="shop-scroll" class="nft-scroll-line"></div>
-
-      <div class="section-head">
-        <h2>Fragment Gifts</h2>
-        <span id="fragTotalBadge" class="small-note"></span>
+      <div class="gift-mode-row">
+        <button class="gift-mode-btn active" type="button" data-gift-mode="buy">
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5454375017267617642" style="pointer-events:none;"></span>
+          <span>Buy Gifts</span>
+        </button>
+        <button class="gift-mode-btn" type="button" data-gift-mode="rent">
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5424917782204547462" style="pointer-events:none;"></span>
+          <span>Rent Gift</span>
+        </button>
+        <button class="gift-mode-btn" type="button" data-gift-mode="fragment">
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5307525253579179294" style="pointer-events:none;"></span>
+          <span>Buy Fragment Gift</span>
+        </button>
       </div>
-      <div id="fragment-scroll" class="nft-scroll-line"></div>
-      <button id="fragLoadMoreBtn" class="glass-btn full" type="button" style="display:none;margin-bottom:10px;">Load More Fragment Gifts</button>
 
-      <div class="section-head">
-        <h2>Paidsgame Rent</h2>
-        <span id="rentTotalBadge" class="small-note"></span>
+      <!-- BUY GIFTS PANEL (default open) -->
+      <div id="giftBuyPanel">
+        <div class="form-group" style="margin-bottom:8px;">
+          <input id="giftSearchInput" class="glass-input" type="text" placeholder="Search by number, ID, or gift name..." />
+        </div>
+        <div id="nftTypesScroll" class="nft-type-scroll"></div>
+        <div class="section-head">
+          <h2 id="selectedNftTypeHeading">Buy Gifts</h2>
+          <button id="clearNftTypeBtn" class="glass-btn" type="button" style="display:none;padding:4px 10px;font-size:11px;">Show All</button>
+        </div>
+        <div id="shop-scroll" class="nft-scroll-line"></div>
       </div>
-      <div id="rent-scroll" class="nft-scroll-line"></div>
+
+      <!-- RENT GIFT PANEL -->
+      <div id="giftRentPanel" style="display:none;">
+        <div class="section-head">
+          <h2>Paidsgame Rent</h2>
+          <span id="rentTotalBadge" class="small-note"></span>
+        </div>
+        <div id="rent-scroll" class="nft-scroll-line"></div>
+      </div>
+
+      <!-- BUY FRAGMENT GIFT PANEL -->
+      <div id="giftFragPanel" style="display:none;">
+        <div class="section-head">
+          <h2>Fragment Gifts</h2>
+          <span id="fragTotalBadge" class="small-note"></span>
+        </div>
+        <div id="fragment-scroll" class="nft-scroll-line"></div>
+        <button id="fragLoadMoreBtn" class="glass-btn full" type="button" style="display:none;margin-bottom:10px;">Load More Fragment Gifts</button>
+      </div>
     </section>
 
     <!-- TAB 4: NEW YEAR -->
@@ -513,6 +542,24 @@
       </p>
       <button id="spinPlayBtn" class="glass-btn primary full" type="button">Spin to Win</button>
       <button class="glass-btn full" data-close-modal="spinModal" type="button">Cancel</button>
+    </div>
+  </div>
+
+
+  <!-- Full-Screen Earn Grams Modal (tap Profile Avatar) -->
+  <div id="earnGramsModal" class="modal-backdrop" style="padding:0;">
+    <div class="modal-sheet glass-strong earn-fullscreen">
+      <button class="glass-btn modal-close" data-close-modal="earnGramsModal" type="button" style="position:absolute;top:18px;right:18px;">×</button>
+      <div class="earn-big-emoji">
+        <span class="tg-emoji-box" data-tg-emoji="6147719683874236057" style="width:92px;height:92px;pointer-events:none;"></span>
+      </div>
+      <h2 style="font-size:26px;font-weight:800;">Earn Grams</h2>
+      <p class="small-note" style="font-size:14px;max-width:320px;">Invite others and win grams! When someone opens <strong>@Paidsgame</strong> from your link, you get an instant bonus notification.</p>
+      <input id="personalRefLinkInput" class="glass-input" type="text" readonly style="text-align:center;max-width:340px;" />
+      <div style="display:flex;gap:10px;width:100%;max-width:340px;">
+        <button id="copyRefLinkBtn" class="glass-btn primary" style="flex:1;" type="button">Copy Link</button>
+        <button id="shareRefLinkBtn" class="glass-btn" style="flex:1;" type="button">Share</button>
+      </div>
     </div>
   </div>
 
