@@ -756,15 +756,17 @@ async def handle_nft_link_submit(message: Message):
     conn, cursor = get_db()
     cursor.execute(
         "INSERT INTO storage_items (user_id, username, gift_url, title, preview_image, listing_price_gram, for_sale, verified, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, 0.0, 1, 1, 'listed', ?)",
+        "VALUES (?, ?, ?, ?, ?, 0.0, 0, 1, 'stored', ?)",
         (message.from_user.id, message.from_user.username or "", url, meta["title"], meta["preview_image"], datetime.utcnow().isoformat()),
     )
     item_id = cursor.lastrowid
     conn.commit()
     conn.close()
     await message.reply(
-        f"Received NFT link for <b>Storage</b> (ID #{item_id}):\n<code>{html.escape(url)}</code>\n\n"
-        "Live in the global NFT Market! Buyers can contact you directly or buy safely via @disturbor.",
+        f"✅ <b>Added to your Inventory!</b> (ID #{item_id})\n"
+        f"<code>{html.escape(url)}</code>\n\n"
+        "It is now saved in your <b>Inventory</b> (not posted to Market automatically).\n"
+        "Open <b>@Paidsgame</b> → <b>Storage</b> to <b>sell it in Gram</b> or <b>do a giveaway</b>!",
         parse_mode="HTML",
     )
 
