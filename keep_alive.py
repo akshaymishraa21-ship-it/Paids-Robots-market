@@ -1304,6 +1304,30 @@ def api_add_storage():
     return jsonify({"ok": True, "id": item_id, "preview_image": preview_img, "title": title})
 
 
+
+
+@app.route("/api/storage/<int:item_id>", methods=["DELETE"])
+def api_delete_storage_item(item_id: int):
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    uid = int(user["id"])
+    conn, cursor = get_db()
+    cursor.execute("SELECT user_id, title FROM storage_items WHERE id=?", (item_id,))
+    item = cursor.fetchone()
+    if not item:
+        conn.close()
+        return jsonify({"ok": False, "error": "Item not found"}), 404
+    if int(item["user_id"]) != uid and not _is_owner(user):
+        conn.close()
+        return jsonify({"ok": False, "error": "Not allowed"}), 403
+    cursor.execute("DELETE FROM storage_items WHERE id=?", (item_id,))
+    conn.commit()
+    conn.close()
+    log_history(uid, user.get("username") or "", "removed", f"Removed from Inventory & Market: {item['title']}", "")
+    return jsonify({"ok": True, "removed_id": item_id})
+
+
 @app.route("/api/storage/<int:item_id>/list", methods=["POST"])
 def api_list_storage_to_market(item_id: int):
     user = _get_auth_user()
