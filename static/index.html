@@ -8,11 +8,10 @@
   <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/bodymovin/5.12.2/lottie.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
 </head>
 <body>
   <canvas id="snowCanvas"></canvas>
-  <div id="founderIntro" class="founder-intro" aria-hidden="true">~ Founder <span>Akshay</span></div>
 
 
   <!-- Maintenance / Under Construction Overlay (OFF state) -->
@@ -38,12 +37,12 @@
   <div id="splashOverlay" class="splash-overlay">
     <div id="splashBrandRow" class="splash-brand-row">
       <!-- Exact Interlocked PM Monogram: P = Sky Blue, M = White -->
-      <svg class="splash-logo-svg" viewBox="52 46 88 80" xmlns="http://www.w3.org/2000/svg">
+      <div class="splash-logo-wrap"><span class="tg-emoji-box splash-logo-hat" data-tg-emoji="5431761082446259100"></span><svg class="splash-logo-svg" viewBox="52 46 88 80" xmlns="http://www.w3.org/2000/svg">
         <!-- P (Sky Blue) -->
         <path d="M72.6 85.9 L67.3 86.2 L63.2 87.9 L60.6 90.2 L58.5 93.6 L57.6 97.5 L57.6 120.2 L69.8 120.2 L69.8 97.9 L70.9 96.8 L78.8 96.8 Z M73.5 52.7 L73.9 54.0 L79.5 63.6 L83.6 63.6 L86.2 64.1 L89.2 65.8 L91.9 69.0 L93.0 72.9 L93.0 75.9 L92.1 79.3 L90.2 82.3 L96.0 92.1 L97.7 90.8 L101.1 87.0 L103.1 83.2 L104.2 79.9 L104.8 76.5 L104.8 72.0 L104.1 67.9 L102.6 63.9 L100.5 60.8 L97.5 57.8 L95.1 56.1 L90.9 54.2 L85.1 52.9 Z M57.6 52.7 L57.6 89.2 L61.7 85.3 L66.0 83.4 L69.8 83.1 L69.9 75.6 L74.2 83.1 L83.1 82.9 L86.2 81.8 L69.8 52.7 Z" fill="#5cb8ff" fill-rule="evenodd"/>
         <!-- M (White) -->
         <path d="M87.9 84.2 L83.4 85.9 L75.9 86.1 L82.1 96.8 L88.7 95.8 L93.4 93.8 Z M122.2 52.7 L108.2 76.9 L106.3 83.6 L104.8 86.8 L102.4 90.4 L98.4 93.9 L96.2 98.1 L95.6 97.9 L94.7 96.4 L89.8 98.6 L83.8 99.8 L91.7 113.4 L100.1 113.4 L121.9 75.8 L122.1 120.2 L134.2 120.2 L134.2 52.7 Z" fill="#ffffff" fill-rule="evenodd"/>
-      </svg>
+      </svg></div>
       <div class="splash-reveal">
         <div class="splash-wordmark">Paids Market</div>
         <div class="splash-sub">powered by @Paidsmarkets</div>
@@ -71,7 +70,7 @@
           </button>
           <div class="balance-pill" id="gramMenuBtn" style="cursor:pointer;">
             <span id="gramBalanceVal" class="balance-value">0</span>
-            <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>
+            <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="6149867386565566334" style="pointer-events:none;"></span>
           </div>
           <button id="openDepositBtn" class="glass-btn plus-circle-btn" type="button" aria-label="Deposit Gram">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -138,7 +137,7 @@
         </div>
 
         <div class="cat-card glass" data-order-category="premium">
-          <div class="cat-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2l8 6-8 14L4 8l8-6z"/></svg></div>
+          <div class="cat-icon"><span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5249273776079640466" data-emoji-static="1" style="pointer-events:none;"></span></div>
           <div class="cat-title">Premium</div>
           <div class="cat-sub">3 / 6 / 12 Months</div>
           <div id="pricePremiumHint" class="cat-price">Loading...</div>
@@ -158,19 +157,40 @@
           <div class="cat-price">Order</div>
         </div>
 
-        <div class="cat-card glass wide" data-order-category="number">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="cat-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
-            <div><div class="cat-title">Anonymous Numbers</div><div class="cat-sub">+888 Telegram numbers</div></div>
-          </div>
+        <div class="cat-card glass" data-order-category="number">
+          <div class="cat-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
+          <div class="cat-title">Anonymous Numbers</div>
+          <div class="cat-sub">+888 Telegram numbers</div>
           <div class="cat-price">Order</div>
         </div>
+      </div>
+      <div class="card glass" style="margin-top:12px;">
+        <div class="cat-title" style="margin-bottom:6px;">Paid Anonymous Post (@Joiwi &amp; @Paidsmarkets)</div>
+        <div class="small-note" style="margin-bottom:12px;">Cost: <strong>10 gram</strong> per message (free in Demo Mode). Photo optional.</div>
+        <div class="form-group">
+          <label class="form-label">Photo from Gallery (optional)</label>
+          <input id="nyPhotoFile" class="glass-input" type="file" accept="image/*" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Anonymous Message</label>
+          <textarea id="nyDesc" class="glass-textarea" rows="3" placeholder="Write your anonymous promo or message..."></textarea>
+        </div>
+        <button id="submitNyPostBtn" class="glass-btn primary full" type="button">Publish Anonymously (10 gram)</button>
       </div>
     </section>
 
     <!-- TAB 2: GIVEAWAY -->
     <section id="tab-giveaway" class="tab-panel">
-      <div class="section-head"><h2>Giveaway Studio</h2></div>
+      <div class="section-head" style="gap:8px;flex-wrap:wrap;">
+        <h2>Giveaway Studio</h2>
+        <div style="display:flex;gap:6px;">
+          <button id="openFreeLiveGwBtn" class="glass-btn primary" type="button" style="padding:7px 11px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">
+            <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5352903107774789522" style="pointer-events:none;"></span>
+            <span>Free live Giveaway</span>
+          </button>
+          <button id="openEndedGwBtn" class="glass-btn" type="button" style="padding:7px 10px;font-size:11.5px;">Ended (24h)</button>
+        </div>
+      </div>
       <div class="card glass">
         <div class="form-group">
           <label class="form-label">Add Target Group / Channel (up to 7)</label>
@@ -219,23 +239,22 @@
         <button id="createGwBtn" class="glass-btn primary full" type="button">Launch Giveaway</button>
       </div>
 
-      <div class="section-head"><h2>Active Giveaways</h2></div>
-      <div id="giveawayList"></div>
+      <div id="giveawayList" style="display:none;"></div>
     </section>
 
     <!-- TAB 3: GIFT (defaults to Buy Gifts open) -->
     <section id="tab-all" class="tab-panel">
       <div class="gift-mode-row">
         <button class="gift-mode-btn active" type="button" data-gift-mode="buy">
-          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5454375017267617642" style="pointer-events:none;"></span>
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5454375017267617642" data-emoji-static="1" style="pointer-events:none;"></span>
           <span>Buy Gifts</span>
         </button>
         <button class="gift-mode-btn" type="button" data-gift-mode="rent">
-          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5424917782204547462" style="pointer-events:none;"></span>
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5424917782204547462" data-emoji-static="1" style="pointer-events:none;"></span>
           <span>Rent Gift</span>
         </button>
         <button class="gift-mode-btn" type="button" data-gift-mode="fragment">
-          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5307525253579179294" style="pointer-events:none;"></span>
+          <span class="tg-emoji-box tg-emoji-sm" data-tg-emoji="5307525253579179294" data-emoji-static="1" style="pointer-events:none;"></span>
           <span>Buy Fragment Gift</span>
         </button>
       </div>
@@ -310,18 +329,22 @@
         </div>
       </div>
 
-      <div class="card glass">
-        <div class="cat-title" style="margin-bottom:6px;">Paid Anonymous Post to @Joiwi</div>
-        <div class="small-note" style="margin-bottom:12px;">Cost: <strong>10 gram</strong> per message (photo from gallery).</div>
-        <div class="form-group">
-          <label class="form-label">Photo from Gallery (optional)</label>
-          <input id="nyPhotoFile" class="glass-input" type="file" accept="image/*" />
+
+      <div class="card glass free-spin-card">
+        <div class="free-spin-head">
+          <span class="tg-emoji-box" style="width:28px;height:28px;" data-tg-emoji="4963404154471973540"></span>
+          <div class="cat-title" style="font-size:18px;">Free Spin</div>
+          <span class="tg-emoji-box" style="width:28px;height:28px;" data-tg-emoji="5258269142699489886"></span>
         </div>
-        <div class="form-group">
-          <label class="form-label">Anonymous Message</label>
-          <textarea id="nyDesc" class="glass-textarea" rows="3" placeholder="Write your anonymous New Year wish or promo..."></textarea>
+        <p class="small-note" style="text-align:center;margin-bottom:12px;">Subscribe to <strong>@Itspaids</strong>, <strong>@Joiwi</strong> &amp; <strong>@Paidhat</strong> to spin! Win instant <strong>0.01 Gram</strong> or a free normal gift (Rose, Heart or Teddy — invite 3 verified friends in 5h to claim).</p>
+
+        <div class="free-spin-reel-wrap">
+          <div class="free-spin-pointer"></div>
+          <div id="freeSpinReel" class="free-spin-reel"></div>
         </div>
-        <button id="submitNyPostBtn" class="glass-btn primary full" type="button">Publish Anonymously (10 gram)</button>
+
+        <div id="freeSpinChannels" class="free-spin-channels"></div>
+        <button id="freeSpinBtn" class="glass-btn primary full" type="button" style="margin-top:10px;padding:13px;font-size:15px;font-weight:800;">Spin</button>
       </div>
     </section>
 
@@ -643,24 +666,28 @@
   
   <div id="langDropdownMenu" class="gf-dropdown-menu glass-strong lang-popup-menu">
     <button class="gf-type-row active" type="button" data-lang="en">
-      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5431782733376399004" style="pointer-events:none;"></span>
+      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5202021044105257611" style="pointer-events:none;"></span>
       <span>English</span>
     </button>
+    <button class="gf-type-row" type="button" data-lang="en-gb">
+      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5229192892710402006" style="pointer-events:none;"></span>
+      <span>British</span>
+    </button>
     <button class="gf-type-row" type="button" data-lang="ru">
-      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5447309366568953338" style="pointer-events:none;"></span>
-      <span>Русский</span>
+      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5449408995691341691" style="pointer-events:none;"></span>
+      <span>Russian</span>
     </button>
     <button class="gf-type-row" type="button" data-lang="uk">
-      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5449408995691341691" style="pointer-events:none;"></span>
-      <span>Українська</span>
+      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5447309366568953338" style="pointer-events:none;"></span>
+      <span>Ukrainian</span>
     </button>
     <button class="gf-type-row" type="button" data-lang="zh">
-      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5229192892710402006" style="pointer-events:none;"></span>
-      <span>中文</span>
+      <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="5431782733376399004" style="pointer-events:none;"></span>
+      <span>Chinese</span>
     </button>
   </div>
 
   <script src="/static/wallet.js"></script>
-  <script src="/static/app.js?v=10" defer></script>
+  <script src="/static/app.js?v=11" defer></script>
 </body>
 </html>
