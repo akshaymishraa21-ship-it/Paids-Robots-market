@@ -395,6 +395,29 @@ def init_db():
                 status TEXT DEFAULT 'pending',
                 created_at DATETIME NOT NULL
             )""",
+            """CREATE TABLE IF NOT EXISTS free_spin_wins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id BIGINT NOT NULL,
+                username TEXT,
+                prize_type TEXT NOT NULL,
+                prize_name TEXT NOT NULL,
+                emoji_id TEXT NOT NULL,
+                amount_gram REAL DEFAULT 0.0,
+                invites_required INTEGER DEFAULT 3,
+                invites_count INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'locked',
+                expires_at DATETIME,
+                created_at DATETIME NOT NULL
+            )""",
+            """CREATE TABLE IF NOT EXISTS free_spin_invites (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                referrer_id BIGINT NOT NULL,
+                invitee_id BIGINT NOT NULL,
+                invitee_username TEXT,
+                win_id INTEGER DEFAULT 0,
+                created_at DATETIME NOT NULL,
+                UNIQUE(referrer_id, invitee_id)
+            )""",
         ]
         for ddl in tables:
             cursor.execute(ddl)
@@ -416,6 +439,7 @@ def init_db():
             "ALTER TABLE miniapp_giveaways ADD COLUMN hosted_by TEXT",
             "ALTER TABLE miniapp_giveaway_entries ADD COLUMN tickets INTEGER DEFAULT 1",
             "ALTER TABLE miniapp_giveaways ADD COLUMN description TEXT DEFAULT ''",
+            "ALTER TABLE miniapp_giveaways ADD COLUMN ended_at DATETIME",
             "ALTER TABLE miniapp_giveaways ADD COLUMN message_data TEXT DEFAULT '{}'",
             "ALTER TABLE airdrops ADD COLUMN message_id BIGINT",
             "ALTER TABLE rent_nfts ADD COLUMN model TEXT DEFAULT ''",
