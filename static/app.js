@@ -1038,6 +1038,7 @@
         <div class="storage-card-actions">
           <button class="glass-btn primary" type="button" onclick="window.__listStorageNft(${item.id}, '${safeTitle}', ${Number(item.listing_price_gram || 1)})">List</button>
           <button class="glass-btn" type="button" onclick="window.__giveawayStorageNft('${safeTitle}')">Giveaway</button>
+          <button class="glass-btn remove-btn" type="button" onclick="window.__removeStorageNft(${item.id}, '${safeTitle}')">Remove</button>
         </div>
       </div>`;
     }).join("");
@@ -1062,6 +1063,17 @@
     const { data } = await api(`/api/storage/${id}/list`, { method: "POST", body: JSON.stringify({ section, price_gram }) });
     if (data.ok) { showToast(`Listed live in ${section.toUpperCase()} Gift!`); loadStorage(); }
     else showToast(data.error || "Listing failed");
+  };
+
+  window.__removeStorageNft = async (id, title) => {
+    if (!confirm(`Remove "${title}" from your Inventory and Market?`)) return;
+    const { data } = await api(`/api/storage/${id}`, { method: "DELETE" });
+    if (data.ok) {
+      showToast("Removed from Inventory & Market!");
+      loadStorage();
+    } else {
+      showToast(data.error || "Remove failed");
+    }
   };
 
   window.__giveawayStorageNft = (title) => {
@@ -2636,6 +2648,173 @@
 
     buildSpinReel();
     loadWonNormalGifts();
+  })();
+
+
+  // === v12: BIG Circular Wheel Free Spin + Bottom-Sheet Join Check Popup ===
+  (function initV12Wheel() {
+    let wheelDeg = 0;
+    let wheelBusy = false;
+    const CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"];
+    const SEG_INDEX = {
+      "gift:Rose": 0,
+      "gram:0.01 Gram": 1,
+      "gift:Heart": 2,
+      "gift:Teddy": 4,
+    };
+
+    function openJoinSheet(checks, onReady) {
+      let m = document.getElementById("spinJoinSheetModal");
+      if (!m) {
+        m = document.createElement("div");
+        m.id = "spinJoinSheetModal";
+        m.className = "modal-backdrop";
+        m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+        document.body.appendChild(m);
+      }
+      const rows = (checks && checks.length ? checks : CHANNELS.map((c) => ({ chat: c, joined: false }))).map((ck) => {
+        const cls = ck.joined ? "gw-req-btn joined" : "gw-req-btn missing";
+        const lbl = ck.joined ? "✓ Joined" : "Join";
+        return `
+          <div class="row-between card glass" style="margin:0;padding:10px 12px;">
+            <span style="font-size:13.5px;font-weight:700;color:#fff;">Join ${ck.chat}</span>
+            <a href="https://t.me/${String(ck.chat).replace(/^@/, "")}" target="_blank" class="${cls}" style="text-decoration:none;">${lbl}</a>
+          </div>`;
+      }).join("");
+
+      m.innerHTML = `
+        <div class="modal-sheet glass-strong">
+          <div class="row-between" style="margin-bottom:8px;">
+            <div class="cat-title" style="font-size:17px;">Join to Spin</div>
+            <button type="button" class="glass-btn" style="padding:5px 10px;" onclick="document.getElementById('spinJoinSheetModal').classList.remove('open')">✕</button>
+          </div>
+          <p class="small-note" style="margin-bottom:10px;">Subscribe to all 3 channels to unlock the Free Spin wheel:</p>
+          <div id="spinJoinSheetRows" style="display:flex;flex-direction:column;gap:7px;margin-bottom:12px;">${rows}</div>
+          <button id="spinVerifyJoinBtn" type="button" class="glass-btn primary full" style="padding:12px;font-weight:800;">✓ Tap here if you joined</button>
+        </div>`;
+      m.classList.add("open");
+
+      document.getElementById("spinVerifyJoinBtn").onclick = async () => {
+        const vb = document.getElementById("spinVerifyJoinBtn");
+        vb.textContent = "Checking...";
+        const { data } = await api("/api/free-spin/check");
+        if (data && Array.isArray(data.checks)) {
+          const rowsEl = document.getElementById("spinJoinSheetRows");
+          rowsEl.innerHTML = data.checks.map((ck) => {
+            const cls = ck.joined ? "gw-req-btn joined" : "gw-req-btn missing";
+            const lbl = ck.joined ? "✓ Joined" : "Not joined (left?)";
+            return `
+              <div class="row-between card glass" style="margin:0;padding:10px 12px;">
+                <span style="font-size:13.5px;font-weight:700;color:#fff;">Join ${ck.chat}</span>
+                <a href="https://t.me/${String(ck.chat).replace(/^@/, "")}" target="_blank" class="${cls}" style="text-decoration:none;">${lbl}</a>
+              </div>`;
+          }).join("");
+        }
+        if (data && data.all_joined) {
+          m.classList.remove("open");
+          onReady();
+        } else {
+          vb.textContent = "✓ Tap here if you joined";
+          showToast("Join all 3 channels first!", 2800);
+        }
+      };
+    }
+
+    function showWheelWinModal(data) {
+      let m = document.getElementById("freeSpinWinModal");
+      if (!m) {
+        m = document.createElement("div");
+        m.id = "freeSpinWinModal";
+        m.className = "modal-backdrop";
+        m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+        document.body.appendChild(m);
+      }
+      const isGift = data.prize_type === "gift";
+      const uid = (state.me && state.me.id) || (tg?.initDataUnsafe?.user?.id) || "";
+      const refLink = uid ? `https://t.me/Paidsgame?startapp=spin_${uid}` : "https://t.me/Paidsgame";
+      const shareText = isGift
+        ? `OMG I won Free ${data.prize_name} in @Paidsgame Free Spin! Tap my link to play!`
+        : `I just won 0.01 Gram instantly in @Paidsgame Free Spin! Tap my link to play!`;
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(shareText)}`;
+
+      m.innerHTML = `
+        <div class="modal-sheet glass-strong" style="text-align:center;">
+          <span class="tg-emoji-box" style="width:72px;height:72px;margin:0 auto 4px;" data-tg-emoji="4963404154471973540"></span>
+          <div class="cat-title" style="font-size:20px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01 Gram!"}</div>
+          <span class="tg-emoji-box" style="width:98px;height:98px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}"></span>
+          <p class="small-note" style="margin-bottom:14px;">${isGift
+            ? `Standard gift (not collectible). Invite <strong>3 verified friends</strong> (joined @Itspaids, @Joiwi &amp; @Paidhat) within <strong>5 hours</strong> to claim for owner approval.`
+            : "0.01 Gram has been added straight to your balance!"}</p>
+          <a href="${shareUrl}" target="_blank" class="glass-btn primary full" style="margin-bottom:8px;text-decoration:none;">Share &amp; Invite Friends</a>
+          <button type="button" class="glass-btn full" onclick="document.getElementById('freeSpinWinModal').classList.remove('open')">Done</button>
+        </div>`;
+      m.classList.add("open");
+      m.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+        if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+      });
+    }
+
+    async function runWheelSpin() {
+      if (wheelBusy) return;
+      const btn = document.getElementById("freeSpinBtn");
+      const wheel = document.getElementById("spinWheelBoard");
+      if (!wheel || !btn) return;
+      wheelBusy = true;
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+
+      const params = new URLSearchParams(window.location.search);
+      const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
+      const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
+
+      const { data } = await api("/api/free-spin/play", {
+        method: "POST",
+        body: JSON.stringify({ referrer_id: refId }),
+      });
+
+      if (!data.ok) {
+        wheelBusy = false;
+        btn.disabled = false;
+        btn.textContent = "Spin";
+        if (data.need_join) {
+          openJoinSheet(data.checks || [], runWheelSpin);
+        } else {
+          showToast(data.error || "Could not spin right now");
+        }
+        return;
+      }
+
+      btn.textContent = "Spinning...";
+      const key = `${data.prize_type}:${data.prize_name}`;
+      const segIdx = SEG_INDEX[key] !== undefined ? SEG_INDEX[key] : 1;
+      const targetAngle = 360 - (segIdx * 60 + 30);
+      wheelDeg += (360 * 6) + targetAngle - (wheelDeg % 360);
+      wheel.style.transition = "transform 5s cubic-bezier(0.10, 0.88, 0.16, 1)";
+      wheel.style.transform = `rotate(${wheelDeg}deg)`;
+
+      setTimeout(() => {
+        wheelBusy = false;
+        btn.disabled = false;
+        btn.textContent = "Spin";
+        if (data.gram_balance !== undefined && document.getElementById("gramBalanceVal")) {
+          document.getElementById("gramBalanceVal").textContent = String(Number(Number(data.gram_balance).toFixed(4)));
+        }
+        showWheelWinModal(data);
+      }, 5100);
+    }
+
+    // Rebind clean click listener on #freeSpinBtn (clone replaces old reel listener)
+    const oldBtn = document.getElementById("freeSpinBtn");
+    if (oldBtn) {
+      const freshBtn = oldBtn.cloneNode(true);
+      oldBtn.parentNode.replaceChild(freshBtn, oldBtn);
+      freshBtn.addEventListener("click", runWheelSpin);
+    }
+
+    // Hydrate wheel emojis immediately
+    document.querySelectorAll("#spinWheelBoard [data-tg-emoji], .free-spin-top-title [data-tg-emoji]").forEach((el) => {
+      if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+    });
   })();
 
 })();
