@@ -1139,3 +1139,146 @@ body.on-storage .top-bar { display: none !important; }
   from { opacity: 0.65; }
   to { opacity: 1; }
 }
+
+
+/* === v11: Logo Hat Emoji, Soft iOS Gift Cards, Yellow/Red GW Buttons, Free Spin === */
+.founder-intro { display: none !important; }
+.splash-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.splash-logo-hat {
+  position: absolute;
+  top: -26px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Soft iOS Gift Cards across Buy / Rent / Fragment */
+.nft-grid-3 .nft-scroll-card {
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  background: rgba(18, 28, 48, 0.86) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+  padding: 8px !important;
+}
+.nft-grid-3 .card-actions {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+}
+.nft-grid-3 .card-actions .glass-btn.buy-left-btn {
+  flex: 1 1 auto !important;
+  padding: 6px 8px !important;
+  font-size: 11px !important;
+  border-radius: 12px !important;
+}
+.gift-gram-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6bc1ff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Giveaway red (not joined / Take Part) vs yellow (joined / participated) */
+.gw-join-btn.gw-red {
+  background: linear-gradient(135deg, #ff3b5c, #d92646) !important;
+  border-color: rgba(255, 107, 129, 0.55) !important;
+  color: #fff !important;
+}
+.gw-join-btn.gw-yellow,
+.gw-join-btn.joined-green {
+  background: linear-gradient(135deg, #f5c430, #d9a014) !important;
+  border-color: rgba(255, 224, 102, 0.7) !important;
+  color: #1a1200 !important;
+  font-weight: 800 !important;
+}
+.gw-mine-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(92, 184, 255, 0.25);
+  color: #7cc9ff;
+  border: 1px solid rgba(92, 184, 255, 0.45);
+  margin-left: 6px;
+}
+
+/* Free Spin Reel (New Year Tab) */
+.free-spin-card {
+  border-radius: 24px !important;
+  padding: 16px !important;
+}
+.free-spin-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.free-spin-reel-wrap {
+  position: relative;
+  width: 100%;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid rgba(124, 185, 255, 0.35);
+  background: rgba(8, 14, 28, 0.92);
+  margin: 10px 0 12px;
+}
+.free-spin-pointer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: #ffd166;
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.85);
+  z-index: 3;
+  pointer-events: none;
+}
+.free-spin-reel {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  gap: 10px;
+  padding: 0 12px;
+  will-change: transform;
+}
+.spin-slot {
+  flex: 0 0 92px;
+  height: 92px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.spin-slot-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  text-align: center;
+}
+.free-spin-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
