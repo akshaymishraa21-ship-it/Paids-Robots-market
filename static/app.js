@@ -104,7 +104,7 @@
     if (!el || !emojiId || el.dataset.emojiDone === emojiId) return;
     el.dataset.emojiDone = emojiId;
     const isStatic = el.dataset.emojiStatic === "1"
-      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static"));
+      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static, #tab-all, .gift-mode-row, [data-order-category=\"premium\"]"));
     const asset = await _fetchEmojiAsset(emojiId);
     if (!asset || !el.isConnected) return;
     if (asset.type === "tgs" && window.lottie) {
@@ -163,10 +163,7 @@
     const friends = $("splashFriends");
     const dismiss = () => overlay.classList.add("hidden");
     $("skipSplashBtn")?.addEventListener("click", dismiss);
-    const fi = $("founderIntro");
-    const hideFounderIntro = () => { if (fi) { fi.classList.remove("show"); fi.classList.add("fade-out"); } };
-    // Slide "~ Founder Akshay" in from the left right when the splash opens
-    setTimeout(() => { if (fi) { fi.classList.remove("fade-out"); fi.classList.add("show"); } }, 220);
+    const hideFounderIntro = () => {};
     setTimeout(() => row?.classList.add("revealed"), 850);
     setTimeout(() => friends?.classList.add("show"), 2000);
     setTimeout(() => { hideFounderIntro(); dismiss(); }, 7500);
@@ -358,7 +355,9 @@
   });
 
   $("shareEarnBtn").addEventListener("click", () => {
-    const url = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent("Join Paidsgame Market!")}`;
+    const uid = (state.me && state.me.id) || (tg?.initDataUnsafe?.user?.id) || "";
+    const botLink = uid ? `https://t.me/Paidsgame?startapp=ref_${uid}` : "https://t.me/Paidsgame";
+    const url = `https://t.me/share/url?url=${encodeURIComponent(botLink)}&text=${encodeURIComponent("Join Paidsgame Market & Earn Grams!")}`;
     if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
   });
 
@@ -2323,10 +2322,11 @@
   }
 
   const LANG_EMOJI = {
-    en: "5431782733376399004",
-    ru: "5447309366568953338",
-    uk: "5449408995691341691",
-    zh: "5229192892710402006",
+    en: "5202021044105257611",
+    "en-gb": "5229192892710402006",
+    ru: "5449408995691341691",
+    uk: "5447309366568953338",
+    zh: "5431782733376399004",
   };
 
   function initV7() {
@@ -2383,4 +2383,259 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV7);
   else initV7();
+
+
+  // === v11: Free Live Giveaways Modal + Ended (24h) Modal + Free Spin Game ===
+  (function initV11() {
+    const _fmtLeft = (endIso) => {
+      if (!endIso) return "Live";
+      const normalized = String(endIso).endsWith("Z") ? endIso : String(endIso) + "Z";
+      const diff = new Date(normalized).getTime() - Date.now();
+      if (isNaN(diff)) return "Live";
+      if (diff <= 0) return "Ended";
+      const mins = Math.floor(diff / 60000);
+      const d = Math.floor(mins / 1440);
+      const h = Math.floor((mins % 1440) / 60);
+      const m = mins % 60;
+      if (d) return `${d}d ${h}h ${m}m left`;
+      if (h) return `${h}h ${m}m left`;
+      return `${Math.max(1, m)}m left`;
+    };
+
+    function ensureGwModal(id, title) {
+      let m = document.getElementById(id);
+      if (!m) {
+        m = document.createElement("div");
+        m.id = id;
+        m.className = "modal-backdrop";
+        m.innerHTML = `
+          <div class="modal-sheet glass-strong">
+            <div class="row-between" style="margin-bottom:10px;">
+              <div class="cat-title" style="font-size:16px;">${title}</div>
+              <button type="button" class="glass-btn" style="padding:5px 10px;" onclick="document.getElementById('${id}').classList.remove('open')">✕</button>
+            </div>
+            <div id="${id}Body" style="display:flex;flex-direction:column;gap:8px;max-height:66vh;overflow-y:auto;"></div>
+          </div>`;
+        m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+        document.body.appendChild(m);
+      }
+      return m;
+    }
+
+    async function openGiveawayListModal(mode) {
+      const id = mode === "ended" ? "endedGwListModal" : "liveGwListModal";
+      const title = mode === "ended" ? "Ended Giveaways (24h)" : "Free Live Giveaways";
+      const modal = ensureGwModal(id, title);
+      const body = document.getElementById(`${id}Body`);
+      body.innerHTML = `<div class="small-note">Loading...</div>`;
+      modal.classList.add("open");
+
+      const { data } = await api(`/api/giveaways?mode=${mode}`);
+      if (!data.ok || !data.giveaways || !data.giveaways.length) {
+        body.innerHTML = `<div class="card glass small-note">${mode === "ended" ? "No ended giveaways in the last 24 hours." : "No active giveaways right now."}</div>`;
+        return;
+      }
+      const isOwner = Boolean(state.me && state.me.is_owner);
+      body.innerHTML = data.giveaways.map((g) => {
+        const hostLbl = g.host_label || `Giveaway hosted by @${String(g.hosted_by || g.creator_username || "user").replace(/^@/, "")}`;
+        const mineBadge = g.is_mine ? `<span class="gw-mine-badge">Mine</span>` : "";
+        const btnCls = g.user_joined ? "gw-join-btn gw-yellow" : "gw-join-btn gw-red";
+        const btnTxt = g.user_joined ? "✓ Participated" : "Take Part";
+        const canOwnerPick = isOwner && Boolean(g.is_owner_gw);
+        const canCreatorReroll = Boolean(g.is_mine);
+        return `
+          <div class="card glass" style="margin:0;">
+            <div class="row-between" style="margin-bottom:4px;">
+              <div class="cat-title">${g.prize_text}${mineBadge}</div>
+              <span class="${g.status === "active" ? "badge-verified" : "badge-pending"}">${g.status === "active" ? _fmtLeft(g.end_time) : "Ended"}</span>
+            </div>
+            <div class="small-note" style="color:#7cb9ff;font-weight:600;margin-bottom:5px;">${hostLbl}</div>
+            <div class="small-note" style="margin-bottom:8px;">Entries: <strong>${g.entries}</strong> • Winners: ${g.max_winners}${g.winners?.length ? `<br/>Winners: <strong>${g.winners.join(", ")}</strong>` : ""}</div>
+            ${g.status === "active"
+              ? `<div style="display:flex;gap:6px;"><button type="button" class="glass-btn ${btnCls}" style="flex:1;" onclick="document.getElementById('${id}').classList.remove('open');window.__openJoinGw(${g.id}, '${encodeURIComponent(JSON.stringify(g.target_chats || []))}')">${btnTxt}</button>${canOwnerPick ? `<button type="button" class="glass-btn" onclick="window.__openOwnerPickModal(${g.id})">Pick Winner</button>` : ""}</div>`
+              : (canCreatorReroll ? `<button type="button" class="glass-btn primary full" onclick="window.__v11Reroll(${g.id})">🔁 Reroll Winner</button>` : "")}
+          </div>`;
+      }).join("");
+    }
+
+    window.__v11Reroll = async (gwId) => {
+      const { data } = await api(`/api/giveaways/${gwId}/reroll`, { method: "POST", body: "{}" });
+      if (data.ok) {
+        showToast(`New random winner(s): ${(data.winners || []).join(", ")}`, 4000);
+        openGiveawayListModal("ended");
+      } else {
+        showToast(data.error || "Reroll failed");
+      }
+    };
+
+    document.getElementById("openFreeLiveGwBtn")?.addEventListener("click", () => openGiveawayListModal("active"));
+    document.getElementById("openEndedGwBtn")?.addEventListener("click", () => openGiveawayListModal("ended"));
+
+    // --- Free Spin Smooth 5s Reel ---
+    const SPIN_ITEMS = [
+      { type: "gift", name: "Rose", emoji: "5294227158657427099" },
+      { type: "gram", name: "0.01 Gram", emoji: "6149867386565566334" },
+      { type: "gift", name: "Heart", emoji: "5294313740903148551" },
+      { type: "gram", name: "0.01 Gram", emoji: "6149867386565566334" },
+      { type: "gift", name: "Teddy", emoji: "5294230409947668687" },
+      { type: "gram", name: "0.01 Gram", emoji: "6149867386565566334" },
+    ];
+
+    function buildSpinReel() {
+      const reel = document.getElementById("freeSpinReel");
+      if (!reel) return;
+      const repeated = [];
+      for (let i = 0; i < 6; i++) repeated.push(...SPIN_ITEMS);
+      reel.innerHTML = repeated.map((it) => `
+        <div class="spin-slot">
+          <span class="tg-emoji-box" style="width:52px;height:52px;" data-tg-emoji="${it.emoji}"></span>
+          <span class="spin-slot-lbl">${it.name}</span>
+        </div>`).join("");
+      reel.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+        if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+      });
+    }
+
+    function renderSpinChannels(checks) {
+      const host = document.getElementById("freeSpinChannels");
+      if (!host) return;
+      if (!checks || !checks.length) { host.innerHTML = ""; return; }
+      host.innerHTML = checks.map((ck) => `
+        <div class="row-between card glass" style="margin:0;padding:8px 10px;">
+          <span style="font-size:12.5px;font-weight:700;color:#fff;">Subscribe ${ck.chat}</span>
+          <a href="https://t.me/${String(ck.chat).replace(/^@/, "")}" target="_blank" class="gw-req-btn ${ck.joined ? "joined" : "missing"}" style="text-decoration:none;">${ck.joined ? "✓ Joined" : "Join"}</a>
+        </div>`).join("");
+    }
+
+    function showSpinWinModal(data) {
+      let m = document.getElementById("freeSpinWinModal");
+      if (!m) {
+        m = document.createElement("div");
+        m.id = "freeSpinWinModal";
+        m.className = "modal-backdrop";
+        m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+        document.body.appendChild(m);
+      }
+      const isGift = data.prize_type === "gift";
+      const uid = (state.me && state.me.id) || (tg?.initDataUnsafe?.user?.id) || "";
+      const refLink = uid ? `https://t.me/Paidsgame?startapp=spin_${uid}` : "https://t.me/Paidsgame";
+      const shareText = isGift
+        ? `OMG I won Free ${data.prize_name} in @Paidsgame Free Spin! Tap my link to play!`
+        : `I just won 0.01 Gram instantly in @Paidsgame Free Spin! Tap my link to play!`;
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(shareText)}`;
+
+      m.innerHTML = `
+        <div class="modal-sheet glass-strong" style="text-align:center;">
+          <span class="tg-emoji-box" style="width:68px;height:68px;margin:0 auto 4px;" data-tg-emoji="4963404154471973540"></span>
+          <div class="cat-title" style="font-size:19px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01 Gram!"}</div>
+          <span class="tg-emoji-box" style="width:92px;height:92px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}"></span>
+          <p class="small-note" style="margin-bottom:14px;">${isGift
+            ? `Standard Telegram gift (not collectible). Invite <strong>3 verified friends</strong> (joined @Itspaids, @Joiwi &amp; @Paidhat) within <strong>5 hours</strong> to submit your claim for owner approval.`
+            : "0.01 Gram has been credited instantly to your balance!"}</p>
+          <a href="${shareUrl}" target="_blank" class="glass-btn primary full" style="margin-bottom:8px;text-decoration:none;">Share &amp; Invite Friends</a>
+          <button type="button" class="glass-btn full" onclick="document.getElementById('freeSpinWinModal').classList.remove('open')">Awesome!</button>
+        </div>`;
+      m.classList.add("open");
+      m.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
+    }
+
+    let spinning = false;
+    document.getElementById("freeSpinBtn")?.addEventListener("click", async () => {
+      if (spinning) return;
+      const btn = document.getElementById("freeSpinBtn");
+      const reel = document.getElementById("freeSpinReel");
+      btn.disabled = true;
+      btn.textContent = "Checking channels...";
+      const params = new URLSearchParams(window.location.search);
+      const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
+      const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
+
+      const { data } = await api("/api/free-spin/play", {
+        method: "POST",
+        body: JSON.stringify({ referrer_id: refId }),
+      });
+
+      if (!data.ok) {
+        if (data.checks) renderSpinChannels(data.checks);
+        showToast(data.error || "Join first!", 3500);
+        btn.disabled = false;
+        btn.textContent = "Spin";
+        return;
+      }
+
+      renderSpinChannels([]);
+      spinning = true;
+      btn.textContent = "Spinning...";
+      const targetIdx = SPIN_ITEMS.findIndex((it) => it.type === data.prize_type && (data.prize_type === "gram" || it.name === data.prize_name));
+      const slotW = 102;
+      const landSlot = 18 + (targetIdx >= 0 ? targetIdx : 1);
+      const offset = (landSlot * slotW) - (reel.parentElement.clientWidth / 2) + 46;
+      reel.style.transition = "none";
+      reel.style.transform = "translateX(0px)";
+      void reel.offsetWidth;
+      reel.style.transition = "transform 5s cubic-bezier(0.12, 0.85, 0.18, 1)";
+      reel.style.transform = `translateX(-${Math.max(120, offset)}px)`;
+
+      setTimeout(() => {
+        spinning = false;
+        btn.disabled = false;
+        btn.textContent = "Spin";
+        if (data.gram_balance !== undefined && document.getElementById("gramBalanceVal")) {
+          document.getElementById("gramBalanceVal").textContent = String(Number(Number(data.gram_balance).toFixed(4)));
+        }
+        showSpinWinModal(data);
+        loadWonNormalGifts();
+      }, 5150);
+    });
+
+    async function loadWonNormalGifts() {
+      const storageTab = document.getElementById("storageList");
+      if (!storageTab) return;
+      const { data } = await api("/api/free-spin/my-wins");
+      let host = document.getElementById("wonGiftsSection");
+      if (!data.ok || !data.wins || !data.wins.length) {
+        if (host) host.innerHTML = "";
+        return;
+      }
+      if (!host) {
+        host = document.createElement("div");
+        host.id = "wonGiftsSection";
+        host.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px;";
+        storageTab.parentElement.insertBefore(host, storageTab);
+      }
+      host.innerHTML = data.wins.map((w) => `
+        <div class="nft-card storage-card" style="text-align:center;">
+          <span class="tg-emoji-box" style="width:68px;height:68px;margin:8px auto;" data-tg-emoji="${w.emoji_id}"></span>
+          <div class="storage-card-title">Free ${w.prize_name}</div>
+          <div class="storage-card-meta">${w.status === "pending_review" ? "Pending owner review" : `Normal Gift • ${w.invites_count}/${w.invites_required} invites`}</div>
+          <div class="storage-card-actions">
+            <button type="button" class="glass-btn" onclick="showToast('You cannot sell a won gift')">Sell</button>
+            <button type="button" class="glass-btn primary" onclick="window.__claimWonGift(${w.id})">${w.status === "pending_review" ? "In Review" : "Withdraw"}</button>
+          </div>
+        </div>`).join("");
+      host.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
+    }
+
+    window.__claimWonGift = async (winId) => {
+      const { data } = await api(`/api/free-spin/${winId}/claim`, { method: "POST", body: "{}" });
+      if (data.ok) {
+        showToast(data.message || "Claim submitted for review!", 4000);
+        loadWonNormalGifts();
+      } else {
+        showToast(data.error || "Invite 3 verified friends first!", 3800);
+      }
+    };
+
+    // Deep link ?startapp=spin_<id> goes straight to Free Spin (New Year tab)
+    const params = new URLSearchParams(window.location.search);
+    const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
+    if (sp.startsWith("spin_")) {
+      document.getElementById("splashOverlay")?.classList.add("hidden");
+      if (typeof switchTab === "function") switchTab("newyear");
+    }
+
+    buildSpinReel();
+    loadWonNormalGifts();
+  })();
+
 })();
