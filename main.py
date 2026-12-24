@@ -2028,8 +2028,17 @@ async def handle_refer_inline_query(inline_query: InlineQuery):
         row = cur.fetchone()
         conn.close()
         if row:
-            gift_name = str(row["prize_name"] or "")
-            gift_eid = str(row["emoji_id"] or "")
+            gift_name = str(row["prize_name"] or "").strip()
+            gift_eid = str(row["emoji_id"] or "").strip()
+            if gift_name and not gift_eid:
+                try:
+                    from keep_alive import FREE_SPIN_GIFTS_45
+                    for _g in FREE_SPIN_GIFTS_45:
+                        if str(_g.get("name") or "").strip().lower() == gift_name.lower():
+                            gift_eid = str(_g.get("emoji_id") or "").strip()
+                            break
+                except Exception:
+                    pass
     except Exception:
         pass
     clean_u = html.escape(uname.lstrip("@"))
