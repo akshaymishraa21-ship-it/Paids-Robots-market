@@ -2537,67 +2537,70 @@
     document.getElementById("openFreeLiveGwBtn")?.addEventListener("click", () => openFullscreenGw("active"));
     document.getElementById("openEndedGwBtn")?.addEventListener("click", () => openFullscreenGw("ended"));
 
-    // --- FAST 41-SLOT DUAL-RING FREE SPIN WHEEL (1 Gram + 40 Verified Gifts & Premium) ---
-    const WHEEL_41 = [
-      { key: "gram:0.01 Gram", eid: "6149867386565566334", isGram: true },
-      { key: "gift:Xmas Stocking", eid: "5296503542863914083" },
-      { key: "gift:Holiday Drink", eid: "5294152950212488707" },
-      { key: "gift:Premium", eid: "5249273776079640466" },
-      { key: "gift:Teddy", eid: "5294227158657427099" },
-      { key: "gift:Heart", eid: "5294230409947668687" },
-      { key: "gift:Rose", eid: "5294313740903148551" },
-      { key: "gift:Christmas Tree", eid: "5346086380495738936" },
-      { key: "gift:Jelly Bunny", eid: "5294433321382604037" },
-      { key: "gift:Snoop Dogg", eid: "5438343910101381922" },
-      { key: "gift:Witch Hat", eid: "5294407942420850746" },
-      { key: "gift:Snow Globe", eid: "5294122623448411968" },
-      { key: "gift:Crystal Ball", eid: "5296408130165434029" },
-      { key: "gift:G14", eid: "5293995333502659023" },
-      { key: "gift:G15", eid: "5293999143138649509" },
-      { key: "gift:G16", eid: "5294002579112487045" },
-      { key: "gift:G17", eid: "5294021605817608143" },
-      { key: "gift:G18", eid: "5294022250062703366" },
-      { key: "gift:G19", eid: "5294047418571056509" },
-      { key: "gift:G20", eid: "5294072196237386909" },
-      { key: "gift:G21", eid: "5294083354562422010" },
-      { key: "gift:G22", eid: "5294138656561326408" },
-      { key: "gift:G23", eid: "5294178625526982264" },
-      { key: "gift:G24", eid: "5294179776578216709" },
-      { key: "gift:G25", eid: "5294179922607107797" },
-      { key: "gift:G26", eid: "5294180699996186933" },
-      { key: "gift:G27", eid: "5294202441120638009" },
-      { key: "gift:G28", eid: "5294223327546599315" },
-      { key: "gift:G29", eid: "5294226540182136848" },
-      { key: "gift:G30", eid: "5294234752159607809" },
-      { key: "gift:G31", eid: "5294244098008444529" },
-      { key: "gift:G32", eid: "5294251085920233518" },
-      { key: "gift:G33", eid: "5294256059492360435" },
-      { key: "gift:G34", eid: "5294260161186127696" },
-      { key: "gift:G35", eid: "5294271804842469571" },
-      { key: "gift:G36", eid: "5294290067043413049" },
-      { key: "gift:G37", eid: "5294323842666227457" },
-      { key: "gift:G38", eid: "5294326496956016271" },
-      { key: "gift:G39", eid: "5294329013806852963" },
-      { key: "gift:G40", eid: "5294352275349727298" },
-      { key: "gift:G41", eid: "5294374037949017337" },
+    // --- v20: EXACT 45-GIFT DUAL-RING WHEEL + 24h/4h TIMER + DEMO SPIN + CONFETTI + INVENTORY ---
+    const GIFTS_45 = [
+      { name: "Jelly Bunny", eid: "5294433321382604037" },
+      { name: "Toy Bear", eid: "5296247210625755745" },
+      { name: "Pet Snake", eid: "5294539733492326706" },
+      { name: "Snake Box", eid: "5294352275349727298" },
+      { name: "Lunar Snake", eid: "5294473217333816365" },
+      { name: "Snoop Dogg", eid: "5438343910101381922" },
+      { name: "Chill Flame", eid: "5422541471288950420" },
+      { name: "Vice Cream", eid: "5424839974577019568" },
+      { name: "Ice Cream", eid: "5321504719292630445" },
+      { name: "Lol Pop", eid: "5294374037949017337" },
+      { name: "Happy Brownie", eid: "5429319870279875032" },
+      { name: "Whip Cupcake", eid: "5999272209531541557" },
+      { name: "Instant Ramen", eid: "5431414916672151690" },
+      { name: "Candy Cane", eid: "5294179922607107797" },
+      { name: "Pool Float", eid: "5258467604548318339" },
+      { name: "Xmas Stocking", eid: "5296503542863914083" },
+      { name: "Holiday Drink", eid: "5294152950212488707" },
+      { name: "Spiced Wine", eid: "5294503363709264657" },
+      { name: "Hypno Lollipop", eid: "5251680495363712449" },
+      { name: "Big Year", eid: "5294502156823456113" },
+      { name: "Easter Egg", eid: "5197427559402335156" },
+      { name: "Homemade Cake", eid: "5294481347706905801" },
+      { name: "Witch Hat", eid: "5294407942420850746" },
+      { name: "Jester Hat", eid: "5294234752159607809" },
+      { name: "Hex Pot", eid: "5293999143138649509" },
+      { name: "Light Sword", eid: "5323313411625348624" },
+      { name: "Swag Bag", eid: "5438548896005520451" },
+      { name: "Bow Tie", eid: "5323292194486903352" },
+      { name: "Berry Box", eid: "5294180699996186933" },
+      { name: "Love Potion", eid: "5296319202867569954" },
+      { name: "Crystal Ball", eid: "5296408130165434029" },
+      { name: "Santa Hat", eid: "5294178625526982264" },
+      { name: "Snow Mittens", eid: "5294083354562422010" },
+      { name: "Snow Globe", eid: "5294122623448411968" },
+      { name: "Jingle Bells", eid: "5296704152196376592" },
+      { name: "Sleigh Bell", eid: "5294326496956016271" },
+      { name: "Winter Wreath", eid: "5294179776578216709" },
+      { name: "Ginger Cookie", eid: "5296605986423859518" },
+      { name: "Cookie Heart", eid: "5296408950504186559" },
+      { name: "Hanging Star", eid: "5294256059492360435" },
+      { name: "Desk Calendar", eid: "5294536301813458471" },
+      { name: "Tama Gadget", eid: "5294428807371975193" },
+      { name: "Star Notepad", eid: "5294290067043413049" },
+      { name: "Jack in the box", eid: "5429600722486327312" },
+      { name: "Party sparkler", eid: "5294406409117524942" },
     ];
-    const OUTER_COUNT = 24;
-
+    const OUTER_45 = 27;
     const board = document.getElementById("spinWheelBoard");
     if (board) {
       const hub = board.querySelector(".wheel-center-hub");
       board.innerHTML = "";
       if (hub) board.appendChild(hub);
-      WHEEL_41.forEach((slot, idx) => {
-        const isOuter = idx < OUTER_COUNT;
-        const count = isOuter ? OUTER_COUNT : (WHEEL_41.length - OUTER_COUNT);
-        const pos = isOuter ? idx : (idx - OUTER_COUNT);
-        const deg = (pos * (360 / count));
+      GIFTS_45.forEach((slot, idx) => {
+        const isOuter = idx < OUTER_45;
+        const count = isOuter ? OUTER_45 : (GIFTS_45.length - OUTER_45);
+        const pos = isOuter ? idx : (idx - OUTER_45);
+        const deg = pos * (360 / count);
         slot.deg = deg;
-        const radius = isOuter ? -136 : -96;
+        const radius = isOuter ? -139 : -98;
         const el = document.createElement("div");
-        el.className = "wheel-40-item" + (isOuter ? " is-outer" : "") + (slot.isGram ? " is-gram" : "");
-        el.dataset.prizeKey = slot.key;
+        el.className = "wheel-45-item" + (isOuter ? "" : " is-inner");
+        el.dataset.prizeName = slot.name;
         el.style.transform = `rotate(${deg}deg) translateY(${radius}px) rotate(${-deg}deg)`;
         el.innerHTML = `<span class="tg-emoji-box" data-tg-emoji="${slot.eid}" data-emoji-static="1" style="width:100%;height:100%;"></span>`;
         board.appendChild(el);
@@ -2609,6 +2612,92 @@
 
     let wheelDeg = 0;
     let spinBusy = false;
+    let cdTimerInterval = null;
+    let cdNextMs = 0;
+
+    function fmtHMS(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(h)}:${p(m)}:${p(r)}`;
+    }
+
+    function updateCooldownUI(info) {
+      const box = document.getElementById("spinCooldownBox");
+      const timerEl = document.getElementById("spinCooldownTimer");
+      const noteEl = document.getElementById("spinCooldownNote");
+      const btn = document.getElementById("freeSpinBtn");
+      if (cdTimerInterval) { clearInterval(cdTimerInterval); cdTimerInterval = null; }
+      if (!box || !timerEl) return;
+
+      if (!info || info.can_spin || !info.next_spin_at) {
+        box.style.display = "none";
+        if (btn && !spinBusy) { btn.disabled = false; btn.textContent = "Spin"; }
+        return;
+      }
+      cdNextMs = new Date(info.next_spin_at).getTime();
+      if (noteEl) {
+        noteEl.innerHTML = info.has_name_tag
+          ? `<strong>@Paidsgame</strong> bonus active — spinning every <strong>4 hours</strong>!`
+          : `Add <strong>@Paidsgame</strong> to your name to spin every <strong>4 hours</strong>`;
+      }
+      const tick = () => {
+        const rem = Math.floor((cdNextMs - Date.now()) / 1000);
+        if (rem <= 0) {
+          box.style.display = "none";
+          if (btn && !spinBusy) { btn.disabled = false; btn.textContent = "Spin"; }
+          if (cdTimerInterval) { clearInterval(cdTimerInterval); cdTimerInterval = null; }
+          return;
+        }
+        box.style.display = "block";
+        timerEl.textContent = fmtHMS(rem);
+        if (btn && !spinBusy) { btn.disabled = true; btn.textContent = `Wait ${fmtHMS(rem)}`; }
+      };
+      tick();
+      cdTimerInterval = setInterval(tick, 1000);
+    }
+
+    async function refreshSpinStatus() {
+      try {
+        const { data } = await api("/api/free-spin/check");
+        if (data && data.ok) updateCooldownUI(data);
+      } catch (_) {}
+    }
+    refreshSpinStatus();
+
+    function spawnPartyConfetti() {
+      const layer = document.createElement("div");
+      layer.className = "confetti-layer";
+      const colors = ["#ff5f6d", "#ffc371", "#5cb8ff", "#7effb2", "#c77dff", "#ffe066"];
+      for (let i = 0; i < 42; i++) {
+        const piece = document.createElement("div");
+        piece.className = "confetti-piece";
+        piece.style.left = `${Math.random() * 100}%`;
+        piece.style.background = colors[i % colors.length];
+        piece.style.animationDuration = `${2.4 + Math.random() * 2.2}s`;
+        piece.style.animationDelay = `${Math.random() * 0.6}s`;
+        layer.appendChild(piece);
+      }
+      document.body.appendChild(layer);
+      setTimeout(() => { try { layer.remove(); } catch (_) {} }, 5200);
+    }
+
+    function openInlineShare() {
+      if (tg && typeof tg.switchInlineQuery === "function") {
+        try {
+          tg.switchInlineQuery("refer", ["users", "groups", "channels"]);
+          return;
+        } catch (_) {}
+      }
+      const uid = (state.me && state.me.id) || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "";
+      const refLink = uid ? `https://t.me/Paidsgame?startapp=spin_${uid}` : "https://t.me/Paidsgame";
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("Happy New Year 2027!! Spin Free on @Paidsgame and win Telegram gifts!")}`;
+      if (tg && typeof tg.openTelegramLink === "function") tg.openTelegramLink(shareUrl);
+      else window.open(shareUrl, "_blank");
+    }
+    window.__paidsInlineShare = openInlineShare;
 
     function openSpinJoinPopup(checks) {
       let m = document.getElementById("spinJoinSheetModal");
@@ -2622,13 +2711,11 @@
       const list = (checks && checks.length)
         ? checks
         : ["@Itspaids", "@Joiwi", "@Paidhat"].map((c) => ({ chat: c, joined: false }));
-
       const renderRows = (arr) => arr.map((ck) => `
         <div class="row-between card glass" style="margin:0;padding:10px 12px;">
           <span style="font-size:13.5px;font-weight:700;color:#fff;">${ck.chat}</span>
           <a href="https://t.me/${String(ck.chat).replace(/^@/, "")}" target="_blank" class="gw-req-btn ${ck.joined ? "joined" : "missing"}" style="text-decoration:none;">${ck.joined ? "✅ Joined" : "Join"}</a>
         </div>`).join("");
-
       m.innerHTML = `
         <div class="modal-sheet glass-strong">
           <div class="row-between" style="margin-bottom:8px;">
@@ -2640,7 +2727,6 @@
           <button id="spinCheckNowBtn" type="button" class="glass-btn primary full" style="padding:12px;font-weight:800;">Check</button>
         </div>`;
       m.classList.add("open");
-
       document.getElementById("spinCheckNowBtn").onclick = async () => {
         const cb = document.getElementById("spinCheckNowBtn");
         cb.disabled = true;
@@ -2652,11 +2738,11 @@
           }
           if (data && data.all_joined) {
             m.classList.remove("open");
-            doSpinPlay();
+            doSpinPlay(false);
           } else {
             showToast((data && data.error) || "Join all 3 channels first!", 2600);
           }
-        } catch (err) {
+        } catch (_) {
           showToast("Check failed — try again in a second", 2600);
         } finally {
           cb.disabled = false;
@@ -2665,7 +2751,8 @@
       };
     }
 
-    function showSpinWinPopup(data) {
+    function showSpinWinPopup(data, isDemo) {
+      spawnPartyConfetti();
       let m = document.getElementById("freeSpinWinModal");
       if (!m) {
         m = document.createElement("div");
@@ -2675,71 +2762,76 @@
         document.body.appendChild(m);
       }
       const isGift = data.prize_type === "gift";
-      const uid = (state.me && state.me.id) || (tg?.initDataUnsafe?.user?.id) || "";
-      const refLink = uid ? `https://t.me/Paidsgame?startapp=spin_${uid}` : "https://t.me/Paidsgame";
-      const shareText = isGift
-        ? `OMG I won Free ${data.prize_name} in @Paidsgame Free Spin! Tap my link to play!`
-        : `I won 0.01 in @Paidsgame Free Spin and got it straight in my balance! Tap my link to play!`;
-      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(shareText)}`;
+      const subText = isDemo
+        ? "<strong>DEMO — Practice Only</strong> (not added to your real inventory)."
+        : (isGift ? "<strong>It's in your inventory!</strong> Invite <strong>5 friends</strong> to withdraw." : "Added straight to your balance!");
 
       m.innerHTML = `
         <div class="modal-sheet glass-strong" style="text-align:center;">
-          <img src="/api/refer-photo" class="refer-photo-preview" alt="" onerror="this.style.display='none'" />
-          <span class="tg-emoji-box" style="width:62px;height:62px;margin:0 auto 4px;" data-tg-emoji="4963404154471973540"></span>
-          <div class="cat-title" style="font-size:20px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01!"}</div>
-          <span class="tg-emoji-box" style="width:84px;height:84px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}" data-emoji-static="1"></span>
-          <p class="small-note" style="margin-bottom:14px;">${isGift
-            ? "Standard gift (not collectible). Invite <strong>5 verified friends</strong> within <strong>5 hours</strong> to submit your claim for owner approval. Every verified friend is counted and you'll get a bot alert!"
-            : "Added straight to your balance!"}</p>
-          <a href="${shareUrl}" target="_blank" class="glass-btn primary full" style="margin-bottom:8px;text-decoration:none;">Send / Share Link</a>
+          <div class="cat-title" style="font-size:22px;margin-bottom:6px;">${isDemo ? "Demo Result!" : "Congratulations!"}</div>
+          <div style="font-size:16px;font-weight:800;color:#8dd0ff;margin-bottom:8px;">${data.prize_name}</div>
+          <span class="tg-emoji-box" style="width:92px;height:92px;margin:4px auto 12px;" data-tg-emoji="${data.emoji_id}" data-emoji-static="1"></span>
+          <p class="small-note" style="margin-bottom:14px;">${subText}</p>
+          ${isDemo ? "" : `<button id="spinWinShareBtn" type="button" class="glass-btn primary full" style="margin-bottom:8px;">Share via @paidsgame</button>`}
           <button type="button" class="glass-btn full" onclick="document.getElementById('freeSpinWinModal').classList.remove('open')">Done</button>
         </div>`;
       m.classList.add("open");
       m.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
+      document.getElementById("spinWinShareBtn")?.addEventListener("click", openInlineShare);
+      if (!isDemo && isGift) loadWonGiftsInventory();
     }
 
-    async function doSpinPlay() {
+    async function doSpinPlay(isDemo = false) {
       if (spinBusy || !board) return;
       const btn = document.getElementById("freeSpinBtn");
+      const demoBtn = document.getElementById("demoSpinBtn");
       spinBusy = true;
-      if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+      if (btn) { btn.disabled = true; btn.textContent = isDemo ? "Spinning..." : "Checking..."; }
+      if (demoBtn) demoBtn.disabled = true;
 
       let data = null;
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
-        const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
-        const res = await api("/api/free-spin/play", {
-          method: "POST",
-          body: JSON.stringify({ referrer_id: refId }),
-          signal: ctrl ? ctrl.signal : undefined,
-        });
-        data = res && res.data;
-      } catch (err) {
-        spinBusy = false;
-        if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
-        showToast(err && err.name === "AbortError" ? "Server took too long — tap Spin again" : "Network error — tap Spin again", 3000);
-        return;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+      if (isDemo) {
+        const pick = GIFTS_45[Math.floor(Math.random() * GIFTS_45.length)];
+        data = { ok: true, prize_type: "gift", prize_name: pick.name, emoji_id: pick.eid };
+      } else {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
+          const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
+          const res = await api("/api/free-spin/play", {
+            method: "POST",
+            body: JSON.stringify({ referrer_id: refId }),
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          data = res && res.data;
+        } catch (err) {
+          spinBusy = false;
+          if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
+          if (demoBtn) demoBtn.disabled = false;
+          showToast(err && err.name === "AbortError" ? "Server took too long — tap Spin again" : "Network error — tap Spin again", 3000);
+          return;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
 
-      if (!data || !data.ok) {
-        spinBusy = false;
-        if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
-        if (data && data.need_join) openSpinJoinPopup(data.checks || []);
-        else showToast((data && data.error) || "Spin unavailable right now", 3000);
-        return;
+        if (!data || !data.ok) {
+          spinBusy = false;
+          if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
+          if (demoBtn) demoBtn.disabled = false;
+          if (data && data.need_join) openSpinJoinPopup(data.checks || []);
+          else if (data && data.cooldown) updateCooldownUI(data);
+          else showToast((data && data.error) || "Spin unavailable right now", 3000);
+          return;
+        }
       }
 
       if (btn) btn.textContent = "Spinning...";
       board.classList.remove("idle-spin");
       void board.offsetWidth;
 
-      const targetKey = `${data.prize_type}:${data.prize_name}`;
-      const slot = WHEEL_41.find((s) => s.key === targetKey) || WHEEL_41[0];
+      const slot = GIFTS_45.find((s) => s.name === data.prize_name) || GIFTS_45[0];
       const deg = Number(slot.deg || 0);
       const stopAngle = (360 - (deg % 360)) % 360;
       wheelDeg += (360 * 8) + stopAngle - (wheelDeg % 360);
@@ -2749,14 +2841,71 @@
       setTimeout(() => {
         spinBusy = false;
         if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
-        if (data.gram_balance !== undefined && document.getElementById("gramBalanceVal")) {
-          document.getElementById("gramBalanceVal").textContent = String(Number(Number(data.gram_balance).toFixed(4)));
+        if (demoBtn) demoBtn.disabled = false;
+        if (!isDemo) {
+          if (data.gram_balance !== undefined && document.getElementById("gramBalanceVal")) {
+            document.getElementById("gramBalanceVal").textContent = String(Number(Number(data.gram_balance).toFixed(4)));
+          }
+          updateCooldownUI(data);
         }
-        showSpinWinPopup(data);
+        showSpinWinPopup(data, isDemo);
       }, 2900);
     }
 
-    document.getElementById("freeSpinBtn")?.addEventListener("click", doSpinPlay);
+    document.getElementById("freeSpinBtn")?.addEventListener("click", () => doSpinPlay(false));
+    document.getElementById("demoSpinBtn")?.addEventListener("click", () => doSpinPlay(true));
+
+    // --- WON GIFTS INVENTORY (Withdraw 5-invite check, Sell blocked, Giveaway blocked) ---
+    async function loadWonGiftsInventory() {
+      const box = document.getElementById("wonGiftsList");
+      if (!box) return;
+      try {
+        const { data } = await api("/api/free-spin/my-wins");
+        if (!data || !data.ok || !Array.isArray(data.wins) || !data.wins.length) {
+          box.innerHTML = `<div class="card glass small-note" style="margin:0;">No won spin gifts yet. Try the New Year Spin!</div>`;
+          return;
+        }
+        const inv = Number(data.invites_count || 0);
+        const req = Number(data.invites_required || 5);
+        box.innerHTML = data.wins.map((w) => `
+          <div class="won-gift-card">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="tg-emoji-box" style="width:42px;height:42px;flex-shrink:0;" data-tg-emoji="${w.emoji_id}" data-emoji-static="1"></span>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:14px;font-weight:800;color:#fff;">${w.prize_name}</div>
+                <div class="small-note">Won Gift • Invites: <strong>${inv}/${req}</strong> • Status: ${w.status === "pending_review" ? "Pending owner review" : "In Inventory"}</div>
+              </div>
+            </div>
+            <div class="won-gift-actions">
+              <button type="button" class="glass-btn primary" onclick="window.__withdrawWonGift(${w.id}, ${inv}, ${req})">${w.status === "pending_review" ? "Requested" : "Withdraw"}</button>
+              <button type="button" class="glass-btn" onclick="window.__paidsToast && window.__paidsToast('Won gift can\'t sell', 2600)">Sell</button>
+              <button type="button" class="glass-btn" onclick="window.__paidsToast && window.__paidsToast('Won gift can\'t giveaway', 2600)">Giveaway</button>
+            </div>
+          </div>`).join("");
+        box.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
+      } catch (_) {}
+    }
+    window.__withdrawWonGift = async (winId, inv, req) => {
+      if (Number(inv) < Number(req)) {
+        showToast(`Invite ${req} people to withdraw (Current: ${inv}/${req})`, 3200);
+        return;
+      }
+      try {
+        const { data } = await api(`/api/free-spin/${winId}/claim`, { method: "POST" });
+        if (data && data.ok) {
+          showToast(data.message || "Withdrawal request sent!", 3200);
+          loadWonGiftsInventory();
+        } else {
+          showToast((data && data.error) || "Unable to submit withdrawal", 3000);
+        }
+      } catch (_) {
+        showToast("Network error — try again", 2600);
+      }
+    };
+    window.__loadWonGiftsInventory = loadWonGiftsInventory;
+    document.querySelector('[data-tab="storage"]')?.addEventListener("click", loadWonGiftsInventory);
+    loadWonGiftsInventory();
+
   })();
 
 })();
