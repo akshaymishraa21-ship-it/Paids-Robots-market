@@ -1385,3 +1385,23 @@ body.on-storage .top-bar { display: none !important; }
   border-color: rgba(255, 90, 120, 0.48) !important;
   color: #ff8ea2 !important;
 }
+
+
+/* === v13: Glitch-Free GPU Wheel + Yellow Joined Tick + Inline Gram Emoji === */
+.spin-wheel-board {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0) rotate(0deg);
+}
+.gw-req-btn.joined-yellow {
+  background: linear-gradient(135deg, #f5c430, #d9a014) !important;
+  color: #1a1200 !important;
+  box-shadow: 0 3px 10px rgba(245, 196, 48, 0.35);
+}
+.gift-price-gram {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 700;
+  color: #6bc1ff;
+}
