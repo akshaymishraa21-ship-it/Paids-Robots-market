@@ -104,7 +104,7 @@
     if (!el || !emojiId || el.dataset.emojiDone === emojiId) return;
     el.dataset.emojiDone = emojiId;
     const isStatic = el.dataset.emojiStatic === "1"
-      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static, #tab-all, .gift-mode-row, [data-order-category=\"premium\"]"));
+      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static, #tab-all, .gift-mode-row, [data-order-category=\"premium\"], #spinWheelBoard, .wheel-seg"));
     const asset = await _fetchEmojiAsset(emojiId);
     if (!asset || !el.isConnected) return;
     if (asset.type === "tgs" && window.lottie) {
@@ -2657,10 +2657,11 @@
     let wheelBusy = false;
     const CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"];
     const SEG_INDEX = {
-      "gift:Rose": 0,
+      "gift:Teddy": 0,
       "gram:0.01 Gram": 1,
       "gift:Heart": 2,
-      "gift:Teddy": 4,
+      "gift:Rose": 3,
+      "gift:Christmas Tree": 4,
     };
 
     function openJoinSheet(checks, onReady) {
@@ -2673,7 +2674,7 @@
         document.body.appendChild(m);
       }
       const rows = (checks && checks.length ? checks : CHANNELS.map((c) => ({ chat: c, joined: false }))).map((ck) => {
-        const cls = ck.joined ? "gw-req-btn joined" : "gw-req-btn missing";
+        const cls = ck.joined ? "gw-req-btn joined-yellow" : "gw-req-btn missing";
         const lbl = ck.joined ? "✓ Joined" : "Join";
         return `
           <div class="row-between card glass" style="margin:0;padding:10px 12px;">
@@ -2701,7 +2702,7 @@
         if (data && Array.isArray(data.checks)) {
           const rowsEl = document.getElementById("spinJoinSheetRows");
           rowsEl.innerHTML = data.checks.map((ck) => {
-            const cls = ck.joined ? "gw-req-btn joined" : "gw-req-btn missing";
+            const cls = ck.joined ? "gw-req-btn joined-yellow" : "gw-req-btn missing";
             const lbl = ck.joined ? "✓ Joined" : "Not joined (left?)";
             return `
               <div class="row-between card glass" style="margin:0;padding:10px 12px;">
@@ -2815,6 +2816,53 @@
     document.querySelectorAll("#spinWheelBoard [data-tg-emoji], .free-spin-top-title [data-tg-emoji]").forEach((el) => {
       if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
     });
+  })();
+
+
+  // === v13: Complete 45 Gift Emoji Registry + Market Price Gram Emoji (6147418185759991436) ===
+  window.PAIDS_45_GIFTS = [
+    ["Jelly Bunny", "5294433321382604037"], ["Toy Bear", "5296247210625755745"],
+    ["Pet Snake", "5294539733492326706"], ["Snake Box", "5294352275349727298"],
+    ["Lunar Snake", "5294473217333816365"], ["Snoop Dogg", "5438343910101381922"],
+    ["Chill Flame", "5422541471288950420"], ["Vice Cream", "5424839974577019568"],
+    ["Ice Cream", "5321504719292630445"], ["Lol Pop", "5294374037949017337"],
+    ["Happy Brownie", "5429319870279875032"], ["Whip Cupcake", "5999272209531541557"],
+    ["Instant Ramen", "5431414916672151690"], ["Candy Cane", "5294179922607107797"],
+    ["Pool Float", "5258467604548318339"], ["Xmas Stocking", "5296503542863914083"],
+    ["Holiday Drink", "5294152950212488707"], ["Spiced Wine", "5294503363709264657"],
+    ["Hypno Lollipop", "5251680495363712449"], ["Big Year", "5294502156823456113"],
+    ["Easter Egg", "5197427559402335156"], ["Homemade Cake", "5294481347706905801"],
+    ["Witch Hat", "5294407942420850746"], ["Jester Hat", "5294234752159607809"],
+    ["Hex Pot", "5293999143138649509"], ["Light Sword", "5323313411625348624"],
+    ["Swag Bag", "5438548896005520451"], ["Bow Tie", "5323292194486903352"],
+    ["Berry Box", "5294180699996186933"], ["Love Potion", "5296319202867569954"],
+    ["Crystal Ball", "5296408130165434029"], ["Santa Hat", "5294178625526982264"],
+    ["Snow Mittens", "5294083354562422010"], ["Snow Globe", "5294122623448411968"],
+    ["Jingle Bells", "5296704152196376592"], ["Sleigh Bell", "5294326496956016271"],
+    ["Winter Wreath", "5294179776578216709"], ["Ginger Cookie", "5296605986423859518"],
+    ["Cookie Heart", "5296408950504186559"], ["Hanging Star", "5294256059492360435"],
+    ["Desk Calendar", "5294536301813458471"], ["Tama Gadget", "5294428807371975193"],
+    ["Star Notepad", "5294290067043413049"], ["Jack in the box", "5429600722486327312"],
+    ["Party sparkler", "5294406409117524942"],
+  ];
+
+  // Append static Gram premium emoji (6147418185759991436) right after numeric prices in Market Gift cards
+  (function decorateMarketGiftPrices() {
+    const apply = () => {
+      document.querySelectorAll("#tab-all .nft-scroll-price, #shop-scroll .nft-scroll-price, #rent-scroll .nft-scroll-price, #fragment-scroll .nft-scroll-price").forEach((el) => {
+        if (el.dataset.gramEmojiDone) return;
+        const m = String(el.textContent || "").match(/(\d+(?:\.\d+)?)/);
+        if (!m) return;
+        el.dataset.gramEmojiDone = "1";
+        el.innerHTML = `<span class="gift-price-gram">${m[1]} <span class="tg-emoji-box tg-emoji-xs" data-tg-emoji="6147418185759991436" data-emoji-static="1" style="pointer-events:none;"></span></span>`;
+        const e = el.querySelector("[data-tg-emoji]");
+        if (e && typeof renderCustomEmoji === "function") renderCustomEmoji(e, "6147418185759991436");
+      });
+    };
+    const obs = new MutationObserver(apply);
+    const tabAll = document.getElementById("tab-all");
+    if (tabAll) obs.observe(tabAll, { childList: true, subtree: true });
+    apply();
   })();
 
 })();
