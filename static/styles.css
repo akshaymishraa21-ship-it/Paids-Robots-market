@@ -1685,3 +1685,189 @@ body.on-storage .top-bar { display: none !important; }
   font-weight: 800;
   color: #fff;
 }
+
+
+/* === v20: Frosted-Glass 45-Gift Wheel, Cooldown Timer, Confetti & Won Gifts Inventory === */
+.v20-spin-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(16, 30, 62, 0.86) 0%, rgba(10, 18, 38, 0.94) 100%) !important;
+  border: 1px solid rgba(118, 178, 255, 0.28) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.v20-ny-header {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(100, 180, 255, 0.55);
+  margin-bottom: 10px;
+}
+.v20-header-emoji {
+  width: 28px !important;
+  height: 28px !important;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 10px rgba(120, 195, 255, 0.7));
+}
+.spin-cooldown-box {
+  margin: 0 auto 12px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: rgba(34, 96, 200, 0.22);
+  border: 1px solid rgba(120, 185, 255, 0.34);
+  text-align: center;
+  max-width: 300px;
+}
+.spin-cd-timer {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: #8dd0ff;
+}
+.spin-cd-note {
+  font-size: 11.5px;
+  color: rgba(225, 238, 255, 0.85);
+  margin-top: 3px;
+}
+.v20-wheel-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+  padding: 12px 0 6px;
+}
+.v20-pointer {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 20px solid #72c8ff;
+  filter: drop-shadow(0 0 8px rgba(114, 200, 255, 0.9));
+  z-index: 12;
+}
+.spin-wheel-board.wheel-45 {
+  position: relative;
+  width: 326px !important;
+  height: 326px !important;
+  border-radius: 50% !important;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(19, 43, 94, 0.95) 0deg 13.333deg,
+    rgba(11, 25, 58, 0.98) 13.333deg 26.666deg
+  ) !important;
+  border: 3px solid rgba(126, 198, 255, 0.85) !important;
+  box-shadow:
+    0 0 0 5px rgba(46, 128, 255, 0.14),
+    0 16px 38px rgba(0, 0, 0, 0.58),
+    inset 0 0 36px rgba(92, 184, 255, 0.22) !important;
+}
+.v20-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 56px !important;
+  height: 56px !important;
+  margin-left: -28px;
+  margin-top: -28px;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 30% 30%, rgba(72, 134, 235, 0.95), rgba(14, 26, 56, 0.98)) !important;
+  border: 2px solid rgba(175, 222, 255, 0.8) !important;
+  box-shadow: 0 0 20px rgba(92, 184, 255, 0.45), inset 0 2px 6px rgba(255, 255, 255, 0.25) !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+}
+.wheel-45-item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 3;
+}
+.wheel-45-item.is-inner {
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+}
+.v20-spin-btn {
+  margin-top: 14px;
+  padding: 13px;
+  font-size: 16px;
+  font-weight: 800;
+  border-radius: 999px !important;
+  box-shadow: 0 8px 24px rgba(46, 128, 255, 0.45);
+}
+.v20-spin-btn:active {
+  transform: scale(0.97);
+}
+.v20-demo-btn {
+  margin-top: 8px;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: rgba(220, 235, 255, 0.9) !important;
+}
+/* Falling party-popper confetti */
+.confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 9999;
+}
+.confetti-piece {
+  position: absolute;
+  top: -18px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0.92;
+  animation: confettiFall linear forwards;
+}
+@keyframes confettiFall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  85% { opacity: 0.95; }
+  100% { transform: translateY(108vh) rotate(540deg); opacity: 0; }
+}
+.won-gift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(18, 34, 68, 0.78);
+  border: 1px solid rgba(118, 178, 255, 0.24);
+}
+.won-gift-actions {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 6px;
+}
+.won-gift-actions button {
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
