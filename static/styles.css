@@ -1405,3 +1405,55 @@ body.on-storage .top-bar { display: none !important; }
   font-weight: 700;
   color: #6bc1ff;
 }
+
+
+/* === v14: Bigger 296px 8-Slice Spin Wheel (Static Emojis Only) === */
+.wheel-stage {
+  width: 304px !important;
+  height: 304px !important;
+}
+.spin-wheel-board.wheel-8 {
+  width: 296px !important;
+  height: 296px !important;
+  background: conic-gradient(
+    rgba(46, 128, 255, 0.44) 0deg 45deg,
+    rgba(255, 75, 110, 0.44) 45deg 90deg,
+    rgba(46, 128, 255, 0.44) 90deg 135deg,
+    rgba(138, 92, 246, 0.44) 135deg 180deg,
+    rgba(46, 128, 255, 0.44) 180deg 225deg,
+    rgba(255, 170, 50, 0.44) 225deg 270deg,
+    rgba(46, 128, 255, 0.44) 270deg 315deg,
+    rgba(56, 229, 155, 0.38) 315deg 360deg
+  ) !important;
+}
+.wheel-seg8 {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 58px;
+  height: 128px;
+  margin-left: -29px;
+  margin-top: -128px;
+  transform-origin: 50% 100%;
+  transform: rotate(calc(var(--i) * 45deg + 22.5deg));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 14px;
+  pointer-events: none;
+}
+.wheel-seg8 .wheel-seg-emoji {
+  width: 44px;
+  height: 44px;
+}
+
+
+/* === v15: Gentle Idle Wheel Rotation (Attention Grabber) === */
+@keyframes wheelIdleDrift {
+  from { transform: translateZ(0) rotate(0deg); }
+  to { transform: translateZ(0) rotate(360deg); }
+}
+.spin-wheel-board.idle-spin {
+  animation: wheelIdleDrift 28s linear infinite;
+}
