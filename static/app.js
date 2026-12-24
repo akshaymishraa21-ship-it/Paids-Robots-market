@@ -217,19 +217,19 @@
     }
     $("gramBalanceVal").textContent = `${Number(Number(data.gram_balance || 0).toFixed(2))}`; if ($("userTicketsVal")) $("userTicketsVal").textContent = String(data.tickets || 0);
     $("rainStarsVal").textContent = `${Number(data.rain_stars || 0)}`;
-    renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
+    if (data.user) renderAvatar(data.user.photo_url, data.user.first_name || data.user.username || "P");
 
     const maintOn = Boolean(data.maintenance_mode);
     const maintBtn = $("maintTurnOnBtn");
     if (maintOn) {
       $("maintOverlay").classList.add("visible");
-      if (maintBtn) maintBtn.style.display = data.user.is_owner ? "inline-flex" : "none";
+      if (maintBtn) maintBtn.style.display = data.user && data.user.is_owner ? "inline-flex" : "none";
     } else {
       $("maintOverlay").classList.remove("visible");
       if (maintBtn) maintBtn.style.display = "none";
     }
 
-    if (data.user.is_owner) {
+    if (data.user && data.user.is_owner) {
       $("ownerBar").classList.add("visible");
       $("toggleMaintBtn").textContent = maintOn ? "Turn On Bot" : "Turn Off Bot";
       $("toggleDemoBtn").textContent = `Demo Mode: ${data.demo_mode ? "ON" : "OFF"}`;
