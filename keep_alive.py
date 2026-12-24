@@ -1010,12 +1010,12 @@ def api_spin_play():
 def api_rent_listings():
     q = (request.args.get("q") or "").strip().lower()
     conn, cursor = get_db()
-    cursor.execute("SELECT * FROM rent_nfts WHERE available=1 ORDER BY updated_at DESC LIMIT 120")
+    cursor.execute("SELECT * FROM rent_nfts WHERE available=1 ORDER BY updated_at DESC LIMIT 1000")
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
     if q:
         rows = [r for r in rows if q in (r.get("name") or "").lower() or q in (r.get("collection") or "").lower()]
-    return jsonify({"ok": True, "items": rows})
+    return jsonify({"ok": True, "items": rows, "service_fee_gram": round(float(os.getenv("RENT_SERVICE_FEE_GRAM", "0.12") or 0.12), 4)})
 
 
 @app.route("/api/rent/order", methods=["POST"])
@@ -1040,7 +1040,9 @@ def api_rent_order():
     if days < int(item["min_days"] or 1) or days > int(item["max_days"] or 90):
         return jsonify({"ok": False, "error": f"Choose {item['min_days']} to {item['max_days']} days"}), 400
     ppd_gram = float(item["price_per_day_gram"] or 0)
-    total_gram = round(ppd_gram * days, 4)
+    service_fee_gram = round(float(os.getenv("RENT_SERVICE_FEE_GRAM", "0.12") or 0.12), 4)
+    base_gram = round(ppd_gram * days, 4)
+    total_gram = round(base_gram + service_fee_gram, 4)
     ok, new_bal = atomic_adjust_gram_balance(uid, uname, -total_gram)
     if not ok:
         return jsonify({"ok": False, "error": f"Insufficient balance. Need {total_gram:.4f} gram, have {new_bal:.4f} gram."}), 400
@@ -2415,107 +2417,138 @@ def api_free_spin_check():
     })
 
 
+def _notify_spin_referrer(ref_uid: int, invitee_name: str, total_inv: int, required: int = 5, prize_name: str = ""):
+    if not BOT_TOKEN or not ref_uid:
+        return
+    try:
+        clean_user = html.escape(str(invitee_name).lstrip("@") or "Someone")
+        prize_line = f"\nGift progress: <b>{html.escape(prize_name)}</b>" if prize_name else ""
+        msg = (
+            f"🎉 <b>@{clean_user}</b> opened <b>@Paidsgame</b> from your link!{prize_line}\n"
+            f"Verified invites: <b>{min(total_inv, required)}/{required}</b> (+0.01 Gram bonus added)"
+        )
+        requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={"chat_id": int(ref_uid), "text": msg, "parse_mode": "HTML"},
+            timeout=3,
+        )
+    except Exception:
+        pass
+
+
 @app.route("/api/free-spin/play", methods=["POST"])
 def api_free_spin_play():
-    user = _get_auth_user()
-    if not user:
-        return jsonify({"ok": False, "error": "Unauthorized"}), 401
-    uid = int(user["id"])
-    uname = user.get("username") or user.get("first_name") or ""
-    data = request.get_json(silent=True) or {}
-    ref_uid = int(data.get("referrer_id") or 0)
-
-    all_ok, checks = _check_user_channels(uid, FREE_SPIN_CHANNELS)
-    if not all_ok:
-        return jsonify({
-            "ok": False,
-            "need_join": True,
-            "checks": checks,
-            "error": "Join first! Subscribe to @Itspaids, @Joiwi and @Paidhat.",
-        }), 400
-
-    # Track legitimate referral invite (new unique pair, all 3 channels verified above)
-    if ref_uid and ref_uid != uid:
-        conn, cursor = get_db()
+    try:
+        user = _get_auth_user()
+        if not user:
+            return jsonify({"ok": False, "error": "Unauthorized"}), 401
+        uid = int(user["id"])
+        uname = user.get("username") or user.get("first_name") or ""
+        data = request.get_json(silent=True) or {}
         try:
-            cursor.execute(
-                "INSERT OR IGNORE INTO free_spin_invites (referrer_id, invitee_id, invitee_username, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (ref_uid, uid, uname, datetime.utcnow().isoformat()),
-            )
-            if cursor.rowcount > 0:
-                cursor.execute("SELECT COUNT(*) AS cnt FROM free_spin_invites WHERE referrer_id=?", (ref_uid,))
-                total_inv = int(cursor.fetchone()["cnt"] or 0)
+            ref_uid = int(data.get("referrer_id") or 0)
+        except (TypeError, ValueError):
+            ref_uid = 0
+
+        all_ok, checks = _check_user_channels(uid, FREE_SPIN_CHANNELS)
+        if not all_ok:
+            return jsonify({
+                "ok": False,
+                "need_join": True,
+                "checks": checks,
+                "error": "Join first! Subscribe to @Itspaids, @Joiwi and @Paidhat.",
+            }), 400
+
+        INVITES_REQ = 5
+        # Track legitimate referral invite (new unique pair, all 3 channels verified above)
+        if ref_uid and ref_uid != uid:
+            conn, cursor = get_db()
+            try:
                 cursor.execute(
-                    "UPDATE free_spin_wins SET invites_count=? WHERE user_id=? AND status='locked'",
-                    (min(total_inv, 3), ref_uid),
+                    "INSERT OR IGNORE INTO free_spin_invites (referrer_id, invitee_id, invitee_username, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (ref_uid, uid, uname, datetime.utcnow().isoformat()),
                 )
-                conn.commit()
-                # Instant honest referral bonus (+0.01 Gram)
-                atomic_adjust_gram_balance(ref_uid, "", 0.01)
-                log_history(ref_uid, f"id_{ref_uid}", "referral", f"Verified Free Spin invite from @{uname.lstrip('@') or uid}", "+0.01 gram")
-                _log_to_paidhat(f"👥 <b>Free Spin Verified Invite</b>\nReferrer: <code>{ref_uid}</code>\nFriend: @{uname.lstrip('@') or uid}\nBonus: <b>+0.01 gram</b>")
-        except Exception:
-            pass
-        finally:
-            conn.close()
+                if cursor.rowcount > 0:
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM free_spin_invites WHERE referrer_id=?", (ref_uid,))
+                    total_inv = int(cursor.fetchone()["cnt"] or 0)
+                    cursor.execute(
+                        "SELECT id, prize_name FROM free_spin_wins WHERE user_id=? AND status='locked' ORDER BY id DESC LIMIT 1",
+                        (ref_uid,),
+                    )
+                    ref_win = cursor.fetchone()
+                    cursor.execute(
+                        "UPDATE free_spin_wins SET invites_count=? WHERE user_id=? AND status='locked'",
+                        (min(total_inv, INVITES_REQ), ref_uid),
+                    )
+                    conn.commit()
+                    atomic_adjust_gram_balance(ref_uid, "", 0.01)
+                    log_history(ref_uid, f"id_{ref_uid}", "referral", f"Verified Free Spin invite from @{uname.lstrip('@') or uid}", "+0.01 gram")
+                    _log_to_paidhat(f"👥 <b>Free Spin Verified Invite</b>\nReferrer: <code>{ref_uid}</code>\nFriend: @{uname.lstrip('@') or uid}\nCount: <b>{total_inv}/{INVITES_REQ}</b>\nBonus: <b>+0.01 gram</b>")
+                    _notify_spin_referrer(ref_uid, uname or str(uid), total_inv, INVITES_REQ, ref_win["prize_name"] if ref_win else "")
+            except Exception:
+                pass
+            finally:
+                conn.close()
 
-    # Check daily funded gift cap (owner-controlled budget protection)
-    conn, cursor = get_db()
-    today_prefix = datetime.utcnow().strftime("%Y-%m-%d")
-    cursor.execute(
-        "SELECT COUNT(*) AS cnt FROM free_spin_wins WHERE prize_type='gift' AND created_at LIKE ?",
-        (f"{today_prefix}%",),
-    )
-    today_gifts = int(cursor.fetchone()["cnt"] or 0)
-    cursor.execute(
-        "SELECT id FROM free_spin_wins WHERE user_id=? AND status IN ('locked','pending_review') LIMIT 1",
-        (uid,),
-    )
-    already_has_locked = bool(cursor.fetchone())
-    conn.close()
-
-    daily_cap = int(get_setting("free_spin_daily_cap", "5") or "5")
-    can_drop_gift = (today_gifts < daily_cap) and (not already_has_locked)
-
-    if can_drop_gift and random.random() < 0.15:
-        picked = random.choice(FREE_SPIN_GIFTS)
-        expires_at = (datetime.utcnow() + timedelta(hours=5)).isoformat()
+        # Check daily funded gift cap (PostgreSQL-safe TIMESTAMP comparison — NO LIKE!)
         conn, cursor = get_db()
+        today_start = datetime.utcnow().strftime("%Y-%m-%d 00:00:00")
         cursor.execute(
-            "INSERT INTO free_spin_wins (user_id, username, prize_type, prize_name, emoji_id, amount_gram, invites_required, invites_count, status, expires_at, created_at) "
-            "VALUES (?, ?, 'gift', ?, ?, 0.0, 3, 0, 'locked', ?, ?)",
-            (uid, uname, picked["name"], picked["emoji_id"], expires_at, datetime.utcnow().isoformat()),
+            "SELECT COUNT(*) AS cnt FROM free_spin_wins WHERE prize_type='gift' AND created_at >= ?",
+            (today_start,),
         )
-        win_id = cursor.lastrowid
-        conn.commit()
+        today_gifts = int(cursor.fetchone()["cnt"] or 0)
+        cursor.execute(
+            "SELECT id FROM free_spin_wins WHERE user_id=? AND status IN ('locked','pending_review') LIMIT 1",
+            (uid,),
+        )
+        already_has_locked = bool(cursor.fetchone())
         conn.close()
-        log_history(uid, uname, "free_spin", f"Won {picked['label']} (normal gift, 3 invites in 5h to claim)", "Normal Gift")
-        _log_to_paidhat(f"🎁 <b>Free Spin Win</b>\nUser: @{uname.lstrip('@') or uid}\nPrize: <b>{picked['label']}</b> (Normal Gift)\nStatus: Awaiting 3 verified invites")
+
+        daily_cap = int(get_setting("free_spin_daily_cap", "5") or "5")
+        can_drop_gift = (today_gifts < daily_cap) and (not already_has_locked)
+
+        if can_drop_gift and random.random() < 0.15:
+            picked = random.choice(FREE_SPIN_GIFTS)
+            expires_at = (datetime.utcnow() + timedelta(hours=5)).isoformat()
+            conn, cursor = get_db()
+            cursor.execute(
+                "INSERT INTO free_spin_wins (user_id, username, prize_type, prize_name, emoji_id, amount_gram, invites_required, invites_count, status, expires_at, created_at) "
+                "VALUES (?, ?, 'gift', ?, ?, 0.0, ?, 0, 'locked', ?, ?)",
+                (uid, uname, picked["name"], picked["emoji_id"], INVITES_REQ, expires_at, datetime.utcnow().isoformat()),
+            )
+            win_id = cursor.lastrowid
+            conn.commit()
+            conn.close()
+            log_history(uid, uname, "free_spin", f"Won {picked['label']} (normal gift, {INVITES_REQ} invites in 5h to claim)", "Normal Gift")
+            _log_to_paidhat(f"🎁 <b>Free Spin Win</b>\nUser: @{uname.lstrip('@') or uid}\nPrize: <b>{picked['label']}</b> (Normal Gift)\nStatus: Awaiting {INVITES_REQ} verified invites")
+            return jsonify({
+                "ok": True,
+                "prize_type": "gift",
+                "win_id": win_id,
+                "prize_name": picked["name"],
+                "prize_label": f"Free {picked['name']}",
+                "emoji_id": picked["emoji_id"],
+                "invites_required": INVITES_REQ,
+                "invites_count": 0,
+                "expires_at": expires_at,
+            })
+
+        ok_b, new_bal = atomic_adjust_gram_balance(uid, uname, 0.01)
+        log_history(uid, uname, "free_spin", "Won 0.01 Gram in Free Spin", "+0.01 gram")
         return jsonify({
             "ok": True,
-            "prize_type": "gift",
-            "win_id": win_id,
-            "prize_name": picked["name"],
-            "prize_label": f"Free {picked['name']}",
-            "emoji_id": picked["emoji_id"],
-            "invites_required": 3,
-            "invites_count": 0,
-            "expires_at": expires_at,
+            "prize_type": "gram",
+            "prize_name": "0.01 Gram",
+            "prize_label": "0.01 Gram",
+            "emoji_id": FREE_SPIN_GRAM_EMOJI,
+            "amount_gram": 0.01,
+            "gram_balance": round(new_bal, 4),
         })
-
-    # Otherwise instant real 0.01 Gram bonus (credited immediately!)
-    ok_b, new_bal = atomic_adjust_gram_balance(uid, uname, 0.01)
-    log_history(uid, uname, "free_spin", "Won 0.01 Gram in Free Spin", "+0.01 gram")
-    return jsonify({
-        "ok": True,
-        "prize_type": "gram",
-        "prize_name": "0.01 Gram",
-        "prize_label": "0.01 Gram",
-        "emoji_id": FREE_SPIN_GRAM_EMOJI,
-        "amount_gram": 0.01,
-        "gram_balance": round(new_bal, 4),
-    })
+    except Exception as exc:
+        print(f"[FREE_SPIN_ERROR] {exc}", flush=True)
+        return jsonify({"ok": False, "error": f"Spin error: {exc}"}), 500
 
 
 @app.route("/api/free-spin/my-wins", methods=["GET"])
