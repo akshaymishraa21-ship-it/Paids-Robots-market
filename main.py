@@ -638,7 +638,7 @@ async def cmd_airdrop(message: Message):
     sender_label = html.escape(message.from_user.username or message.from_user.first_name or "user")
     caption = (
         f'<tg-emoji emoji-id="6140901831313728584">⭐</tg-emoji> <b>Stars Airdrop</b>\n\n'
-        f'<b>@{sender_label}</b> gifting {stars_each:g} <tg-emoji emoji-id="6141043182982407614">✨</tg-emoji> to <b>{count}</b> people'
+        f'<b>@{sender_label}</b> gifting <b>{stars_each:g}</b> <tg-emoji emoji-id="6140867699208627268">⭐</tg-emoji> to <b>{count}</b> people'
     )
     markup = InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="Claim Airdrop", url=f"https://t.me/Paidsgame?start=airdrop_{drop_id}")]]
