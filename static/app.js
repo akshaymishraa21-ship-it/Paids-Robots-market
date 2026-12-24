@@ -60,7 +60,7 @@
     const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
     if (state.initData) headers["X-Telegram-Init-Data"] = state.initData;
     const res = await fetch(path, { ...options, headers });
-    const data = await res.json().catch(() => ({ ok: false, error: "Invalid server response" }));
+    const data = await res.json().catch(() => ({ ok: false, error: `Invalid server response (HTTP ${res.status})` }));
     return { status: res.status, data };
   }
 
