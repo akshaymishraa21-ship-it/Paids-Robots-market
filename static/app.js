@@ -2730,7 +2730,7 @@
     }
 
     async function openInlineShare() {
-      // 1. Preferred: Native Telegram "Share Message" preview modal via savePreparedInlineMessage + tg.shareMessage()
+      // 1. Preferred: Native Telegram "Share Message" preview modal (savePreparedInlineMessage + tg.shareMessage)
       if (tg && typeof tg.shareMessage === "function") {
         try {
           const r = await api("/api/refer/prepare", { method: "POST" });
@@ -2738,9 +2738,16 @@
             tg.shareMessage(r.data.prepared_message_id, () => {});
             return;
           }
-        } catch (_) {}
+          if (r && r.data && r.data.error) {
+            showToast("Share preview error: " + r.data.error, "err");
+            return;
+          }
+        } catch (err) {
+          showToast("Could not prepare share preview. Try again.", "err");
+          return;
+        }
       }
-      // 2. Fallback: inline query picker
+      // 2. Fallback only for older Telegram clients without tg.shareMessage
       if (tg && typeof tg.switchInlineQuery === "function") {
         try {
           tg.switchInlineQuery("refer", ["users", "groups", "channels"]);
@@ -2924,8 +2931,21 @@
         }
         const inv = Number(data.invites_count || 0);
         const req = Number(data.invites_required || 5);
-        box.innerHTML = data.wins.map((w) => `
+        const fmtBurn = (ms) => {
+          const s = Math.max(0, Math.floor(ms / 1000));
+          const hh = String(Math.floor(s / 3600)).padStart(2, "0");
+          const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+          const ss = String(s % 60).padStart(2, "0");
+          return `${hh}:${mm}:${ss}`;
+        };
+        box.innerHTML = data.wins.map((w) => {
+          const expIso = w.expires_at ? (String(w.expires_at).endsWith("Z") ? String(w.expires_at) : String(w.expires_at).replace(" ", "T") + "Z") : "";
+          const burnBanner = (w.status === "locked" && expIso)
+            ? `<div class="won-burn-timer" data-burn-exp="${expIso}" style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;color:#ff9b6a;background:rgba(255,95,56,0.14);border:1px solid rgba(255,115,64,0.35);padding:3px 9px;border-radius:999px;margin-bottom:8px;">🔥 <span class="burn-cd-txt">--:--:--</span> until burn</div>`
+            : "";
+          return `
           <div class="won-gift-card">
+            ${burnBanner}
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="tg-emoji-box" style="width:42px;height:42px;flex-shrink:0;" data-tg-emoji="${w.emoji_id}" data-emoji-static="1"></span>
               <div style="flex:1;min-width:0;">
@@ -2934,11 +2954,30 @@
               </div>
             </div>
             <div class="won-gift-actions">
-              <button type="button" class="glass-btn primary" onclick="window.__wonGiftAction('withdraw', ${w.id}, ${inv}, ${req})">${w.status === "pending_review" ? "Requested" : "Withdraw"}</button>
+              <button type="button" class="glass-btn primary" data-won-withdraw="1" onclick="window.__wonGiftAction('withdraw', ${w.id}, ${inv}, ${req})">${w.status === "pending_review" ? "Requested" : "Withdraw"}</button>
               <button type="button" class="glass-btn" onclick="window.__wonGiftAction('sell', ${w.id}, ${inv}, ${req})">Sell</button>
               <button type="button" class="glass-btn" onclick="window.__wonGiftAction('giveaway', ${w.id}, ${inv}, ${req})">Giveaway</button>
             </div>
-          </div>`).join("");
+          </div>`;
+        }).join("");
+        const _tickBurn = () => {
+          document.querySelectorAll(".won-burn-timer[data-burn-exp]").forEach((el) => {
+            const ms = Date.parse(el.dataset.burnExp) - Date.now();
+            const txt = el.querySelector(".burn-cd-txt");
+            if (ms <= 0) {
+              el.innerHTML = "🔥 Expired (Burned)";
+              el.style.color = "#ff6b6b";
+              const card = el.closest(".won-gift-card");
+              const wbtn = card && card.querySelector("[data-won-withdraw]");
+              if (wbtn) { wbtn.disabled = true; wbtn.textContent = "Expired"; }
+            } else if (txt) {
+              txt.textContent = fmtBurn(ms);
+            }
+          });
+        };
+        if (window.__wonBurnTimer) clearInterval(window.__wonBurnTimer);
+        _tickBurn();
+        window.__wonBurnTimer = setInterval(_tickBurn, 1000);
         box.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
       } catch (_) {}
     }
