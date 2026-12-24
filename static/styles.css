@@ -1533,3 +1533,81 @@ body.on-storage .top-bar { display: none !important; }
   width: 100%;
   height: 100%;
 }
+
+
+/* === v17: Full-Screen Instant Giveaways + Crisp 12-Slice Wheel (No Flood) === */
+.modal-backdrop.gw-fullscreen {
+  padding: 0 !important;
+  align-items: stretch !important;
+}
+.modal-backdrop.gw-fullscreen .modal-sheet {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  padding: 18px 14px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: linear-gradient(180deg, #071022 0%, #0d1b36 100%) !important;
+}
+.modal-backdrop.gw-fullscreen .gw-fs-body {
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  max-height: none !important;
+  padding-bottom: 24px !important;
+}
+.spin-wheel-board.wheel-12 {
+  width: 296px !important;
+  height: 296px !important;
+  border-radius: 50% !important;
+  background: conic-gradient(
+    rgba(46, 128, 255, 0.55) 0deg 30deg,
+    rgba(255, 75, 110, 0.42) 30deg 60deg,
+    rgba(138, 92, 246, 0.36) 60deg 90deg,
+    rgba(255, 170, 50, 0.38) 90deg 120deg,
+    rgba(56, 229, 155, 0.36) 120deg 150deg,
+    rgba(255, 105, 180, 0.38) 150deg 180deg,
+    rgba(92, 184, 255, 0.32) 180deg 210deg,
+    rgba(255, 90, 90, 0.36) 210deg 240deg,
+    rgba(155, 89, 182, 0.36) 240deg 270deg,
+    rgba(241, 196, 15, 0.34) 270deg 300deg,
+    rgba(26, 188, 156, 0.36) 300deg 330deg,
+    rgba(230, 126, 34, 0.38) 330deg 360deg
+  ) !important;
+  border: 4px solid rgba(130, 195, 255, 0.78) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 0 22px rgba(255, 255, 255, 0.14) !important;
+}
+.wheel-12-item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.wheel-12-item.is-gram {
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: rgba(34, 118, 255, 0.45);
+  border: 2px solid #72c5ff;
+  box-shadow: 0 0 12px rgba(100, 190, 255, 0.65);
+}
+.refer-photo-preview {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
