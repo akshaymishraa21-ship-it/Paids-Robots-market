@@ -399,16 +399,45 @@
     });
   });
 
+  const _userCheckCache = new Map();
+  let _userCheckSeq = 0;
   $("orderRecipientInput").addEventListener("input", () => {
     clearTimeout(userCheckTimer);
-    const val = $("orderRecipientInput").value.trim();
+    const seq = ++_userCheckSeq;
+    const raw = $("orderRecipientInput").value.trim();
+    const clean = raw.replace(/^@+/, "");
+    const key = clean.toLowerCase();
     const st = $("orderRecipientStatus");
     state.recipientValid = false;
-    if (!val) { st.textContent = ""; return; }
+    if (!clean) { st.textContent = ""; return; }
+    if (clean.length < 3 || !/^[a-z0-9_]{3,32}$/i.test(clean)) {
+      st.className = "status-msg status-err";
+      st.textContent = "Enter a valid @username";
+      return;
+    }
+    if (key.endsWith("bot")) {
+      st.className = "status-msg status-err";
+      st.textContent = "Bots are not allowed. Enter a user profile.";
+      return;
+    }
+    const cached = _userCheckCache.get(key);
+    if (cached && cached.exp > Date.now()) {
+      if (cached.data.valid) {
+        state.recipientValid = true;
+        st.className = "status-msg status-ok";
+        st.textContent = `Valid user: ${cached.data.username}`;
+      } else {
+        st.className = "status-msg status-err";
+        st.textContent = cached.data.error || "Only user profiles allowed";
+      }
+      return;
+    }
     st.className = "status-msg";
-    st.textContent = "Checking user profile...";
+    st.textContent = "Checking...";
     userCheckTimer = setTimeout(async () => {
-      const { data } = await api(`/api/validate-user?username=${encodeURIComponent(val)}`);
+      const { data } = await api(`/api/validate-user?username=${encodeURIComponent(clean)}`);
+      if (seq !== _userCheckSeq) return;
+      _userCheckCache.set(key, { exp: Date.now() + (data.valid ? 180000 : 45000), data });
       if (data.valid) {
         state.recipientValid = true;
         st.className = "status-msg status-ok";
@@ -417,7 +446,7 @@
         st.className = "status-msg status-err";
         st.textContent = data.error || "Only user profiles allowed";
       }
-    }, 650);
+    }, 180);
   });
 
   function updateOrderSummary() {
@@ -1359,10 +1388,11 @@
         if (item.source === "rent" && tx) {
           const minD = Math.max(1, Number(item.min_days || 1));
           const maxD = Math.max(minD, Number(item.max_days || 30));
-          const fee = Number(window.__rentServiceFee ?? 0.12);
+          const calcTierFee = (b) => (b <= 0.15 ? 0.12 : b <= 0.35 ? 0.20 : b <= 0.75 ? 0.30 : Math.max(0.30, Number((b * 0.40).toFixed(2))));
           item.days = Math.min(maxD, Math.max(minD, Number(item.days || minD)));
           const renderRentCalc = () => {
             const base = Number(item.price_gram || 0) * item.days;
+            const fee = calcTierFee(base);
             const total = base + fee;
             tx.innerHTML = `
               <div style="margin-bottom:8px;">Rent <strong>${item.title}</strong> (${minD}–${maxD} days available)</div>
