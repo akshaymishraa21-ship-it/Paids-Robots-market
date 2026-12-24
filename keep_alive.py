@@ -601,7 +601,7 @@ _TG_FAST_SESSION = requests.Session()
 
 
 def _check_tme_public_user(username: str):
-    """Fast fallback check via t.me/<username> to verify real public user profiles."""
+    """Fast check via t.me/<username>: blocks ONLY confirmed channels, groups, or bots."""
     try:
         r = _TG_FAST_SESSION.get(
             f"https://t.me/{username}",
@@ -611,15 +611,15 @@ def _check_tme_public_user(username: str):
         if r.status_code != 200:
             return None
         html = r.text
+        # Never falsely reject a real user if Telegram returns a generic/rate-limited page without tgme_page_title
         if 'tgme_page_title' not in html:
-            return {"valid": False, "error": "User not found or is a group/channel/bot."}
+            return None
         extra_m = re.search(r'class="tgme_page_extra"[^>]*>(.*?)</div', html, re.S)
         extra_txt = (extra_m.group(1) if extra_m else "").lower()
-        # Channels/groups show subscriber or member counts; bots end in bot or say "bot"
-        if any(k in extra_txt for k in ("subscriber", "member", "online")):
-            return {"valid": False, "error": "That's a channel or group, not a user profile."}
-        if 'tgme_action_button_new' in html and ('Send Message' in html or f'tg://resolve?domain={username}' in html):
-            return {"valid": True, "username": f"@{username}"}
+        if any(k in extra_txt for k in ("subscriber", "member", "online", "monthly users")):
+            return {"valid": False, "error": "That's a channel, group, or bot — not a user profile."}
+        if 'class="tgme_action_button_new' in html and 'Start Bot' in html:
+            return {"valid": False, "error": "Bots are not allowed. Enter a user profile."}
         return {"valid": True, "username": f"@{username}"}
     except Exception:
         return None
@@ -700,25 +700,37 @@ def api_validate_user():
         return jsonify({"ok": True, **res})
 
     # 3. Parallel Telegram Bot API getChat + fast t.me/<username> check
-    best_result = None
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futs = [pool.submit(_check_bot_api_getchat, raw), pool.submit(_check_tme_public_user, raw)]
-        for fut in as_completed(futs):
-            ans = fut.result()
-            if ans is not None:
-                # Immediately trust definitive Bot API or valid/blocked result
-                if ans.get("valid") is True:
-                    best_result = ans
-                    break
-                if best_result is None:
-                    best_result = ans
+    # Always honor a confirmed block (bot/channel/group), and never falsely reject real users.
+    answers = []
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futs = [pool.submit(_check_bot_api_getchat, raw), pool.submit(_check_tme_public_user, raw)]
+            for fut in as_completed(futs):
+                try:
+                    ans = fut.result()
+                    if ans is not None:
+                        answers.append(ans)
+                except Exception:
+                    pass
+    except Exception:
+        pass
 
-    if best_result is not None:
-        _cache_user_check(key, best_result)
-        return jsonify({"ok": True, **best_result})
+    for ans in answers:
+        if ans.get("valid") is False:
+            _cache_user_check(key, ans)
+            return jsonify({"ok": True, **ans})
 
-    res = {"valid": False, "error": "User not found or is a group/channel/bot."}
-    _cache_user_check(key, res)
+    for ans in answers:
+        if ans.get("valid") is True:
+            _cache_user_check(key, ans)
+            return jsonify({"ok": True, **ans})
+
+    # If neither source flagged it as a bot, channel, or group, allow valid Telegram usernames (5-32 chars)
+    if 5 <= len(raw) <= 32:
+        res = {"valid": True, "username": f"@{raw}"}
+        return jsonify({"ok": True, **res})
+
+    res = {"valid": False, "error": "Enter a valid Telegram @username (5–32 characters)."}
     return jsonify({"ok": True, **res})
 
 
