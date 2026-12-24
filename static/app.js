@@ -68,6 +68,10 @@
   const _emojiAssetCache = new Map();
   const _emojiInFlight = new Map();
   window.__renderTgEmoji = renderCustomEmoji;
+  window.__paidsApi = api;
+  window.__paidsToast = showToast;
+  window.__paidsState = state;
+  window.__paidsTg = tg;
 
   async function _fetchEmojiAsset(emojiId) {
     if (_emojiAssetCache.has(emojiId)) return _emojiAssetCache.get(emojiId);
@@ -2398,6 +2402,11 @@
 
   // === v17: SINGLE CLEAN MODULE (Full-Screen Instant Giveaways + Fast 12-Slice Spin + /refer Photo) ===
   (function initFinalModules() {
+    const api = window.__paidsApi;
+    const showToast = window.__paidsToast || (() => {});
+    const state = window.__paidsState || {};
+    const tg = window.__paidsTg || (window.Telegram && window.Telegram.WebApp) || null;
+    const renderCustomEmoji = window.__renderTgEmoji || (() => {});
     const _gwCache = { active: null, ended: null };
     const _fmtLeft = (endIso) => {
       if (!endIso) return "Live";
@@ -2568,17 +2577,22 @@
         const cb = document.getElementById("spinCheckNowBtn");
         cb.disabled = true;
         cb.textContent = "Checking...";
-        const { data } = await api("/api/free-spin/check");
-        if (data && Array.isArray(data.checks)) {
-          document.getElementById("spinJoinRows").innerHTML = renderRows(data.checks);
-        }
-        cb.disabled = false;
-        if (data && data.all_joined) {
-          m.classList.remove("open");
-          doSpinPlay();
-        } else {
+        try {
+          const { data } = await api("/api/free-spin/check");
+          if (data && Array.isArray(data.checks)) {
+            document.getElementById("spinJoinRows").innerHTML = renderRows(data.checks);
+          }
+          if (data && data.all_joined) {
+            m.classList.remove("open");
+            doSpinPlay();
+          } else {
+            showToast((data && data.error) || "Join all 3 channels first!", 2600);
+          }
+        } catch (err) {
+          showToast("Check failed — try again in a second", 2600);
+        } finally {
+          cb.disabled = false;
           cb.textContent = "Check";
-          showToast("Join all 3 channels first!", 2600);
         }
       };
     }
@@ -2622,20 +2636,33 @@
       spinBusy = true;
       if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
 
-      const params = new URLSearchParams(window.location.search);
-      const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
-      const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
-
-      const { data } = await api("/api/free-spin/play", {
-        method: "POST",
-        body: JSON.stringify({ referrer_id: refId }),
-      });
+      let data = null;
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const sp = (tg?.initDataUnsafe?.start_param || params.get("startapp") || "").trim();
+        const refId = sp.startsWith("spin_") ? parseInt(sp.slice(5), 10) || 0 : 0;
+        const res = await api("/api/free-spin/play", {
+          method: "POST",
+          body: JSON.stringify({ referrer_id: refId }),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        data = res && res.data;
+      } catch (err) {
+        spinBusy = false;
+        if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
+        showToast(err && err.name === "AbortError" ? "Server took too long — tap Spin again" : "Network error — tap Spin again", 3000);
+        return;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
 
       if (!data || !data.ok) {
         spinBusy = false;
         if (btn) { btn.disabled = false; btn.textContent = "Spin"; }
         if (data && data.need_join) openSpinJoinPopup(data.checks || []);
-        else showToast((data && data.error) || "Spin unavailable right now");
+        else showToast((data && data.error) || "Spin unavailable right now", 3000);
         return;
       }
 
