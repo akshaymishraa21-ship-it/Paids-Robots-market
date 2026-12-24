@@ -104,7 +104,7 @@
     if (!el || !emojiId || el.dataset.emojiDone === emojiId) return;
     el.dataset.emojiDone = emojiId;
     const isStatic = el.dataset.emojiStatic === "1"
-      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static, #tab-all, .gift-mode-row, [data-order-category=\"premium\"], #spinWheelBoard, .wheel-seg"));
+      || Boolean(el.closest && el.closest(".gf-dropdown-menu, #nftTypesScroll, #giftTypeDropdownMenu, .model-emoji-static, #tab-all, .gift-mode-row, [data-order-category=\"premium\"], #spinWheelBoard, .wheel-seg, .wheel-seg8"));
     const asset = await _fetchEmojiAsset(emojiId);
     if (!asset || !el.isConnected) return;
     if (asset.type === "tgs" && window.lottie) {
@@ -1785,7 +1785,6 @@
 
   function initV5() {
     document.getElementById("userAvatarBox")?.addEventListener("click", openEarnGrams);
-    document.getElementById("shareEarnBtn")?.addEventListener("click", openEarnGrams);
     document.getElementById("copyRefLinkBtn")?.addEventListener("click", () => {
       const link = personalRefLink();
       navigator.clipboard?.writeText(link).catch(() => {});
@@ -2539,7 +2538,7 @@
       m.innerHTML = `
         <div class="modal-sheet glass-strong" style="text-align:center;">
           <span class="tg-emoji-box" style="width:68px;height:68px;margin:0 auto 4px;" data-tg-emoji="4963404154471973540"></span>
-          <div class="cat-title" style="font-size:19px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01 Gram!"}</div>
+          <div class="cat-title" style="font-size:19px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01!"}</div>
           <span class="tg-emoji-box" style="width:92px;height:92px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}"></span>
           <p class="small-note" style="margin-bottom:14px;">${isGift
             ? `Standard Telegram gift (not collectible). Invite <strong>3 verified friends</strong> (joined @Itspaids, @Joiwi &amp; @Paidhat) within <strong>5 hours</strong> to submit your claim for owner approval.`
@@ -2657,11 +2656,9 @@
     let wheelBusy = false;
     const CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"];
     const SEG_INDEX = {
-      "gift:Teddy": 0,
-      "gram:0.01 Gram": 1,
-      "gift:Heart": 2,
-      "gift:Rose": 3,
-      "gift:Christmas Tree": 4,
+      "gram:0.01 Gram": 0,
+      "gift:Xmas Stocking": 1,
+      "gift:Holiday Drink": 5,
     };
 
     function openJoinSheet(checks, onReady) {
@@ -2741,11 +2738,11 @@
       m.innerHTML = `
         <div class="modal-sheet glass-strong" style="text-align:center;">
           <span class="tg-emoji-box" style="width:72px;height:72px;margin:0 auto 4px;" data-tg-emoji="4963404154471973540"></span>
-          <div class="cat-title" style="font-size:20px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01 Gram!"}</div>
+          <div class="cat-title" style="font-size:20px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01!"}</div>
           <span class="tg-emoji-box" style="width:98px;height:98px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}"></span>
           <p class="small-note" style="margin-bottom:14px;">${isGift
             ? `Standard gift (not collectible). Invite <strong>3 verified friends</strong> (joined @Itspaids, @Joiwi &amp; @Paidhat) within <strong>5 hours</strong> to claim for owner approval.`
-            : "0.01 Gram has been added straight to your balance!"}</p>
+            : "Added straight to your balance!"}</p>
           <a href="${shareUrl}" target="_blank" class="glass-btn primary full" style="margin-bottom:8px;text-decoration:none;">Share &amp; Invite Friends</a>
           <button type="button" class="glass-btn full" onclick="document.getElementById('freeSpinWinModal').classList.remove('open')">Done</button>
         </div>`;
@@ -2786,9 +2783,14 @@
       }
 
       btn.textContent = "Spinning...";
+      wheel.classList.remove("idle-spin");
+      void wheel.offsetWidth;
       const key = `${data.prize_type}:${data.prize_name}`;
-      const segIdx = SEG_INDEX[key] !== undefined ? SEG_INDEX[key] : 1;
-      const targetAngle = 360 - (segIdx * 60 + 30);
+      const gramSlices = [0, 2, 4, 6];
+      const segIdx = data.prize_type === "gram"
+        ? gramSlices[Math.floor(Math.random() * gramSlices.length)]
+        : (SEG_INDEX[key] !== undefined ? SEG_INDEX[key] : 1);
+      const targetAngle = 360 - (segIdx * 45 + 22.5);
       wheelDeg += (360 * 6) + targetAngle - (wheelDeg % 360);
       wheel.style.transition = "transform 5s cubic-bezier(0.10, 0.88, 0.16, 1)";
       wheel.style.transform = `rotate(${wheelDeg}deg)`;
