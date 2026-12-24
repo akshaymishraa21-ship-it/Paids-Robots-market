@@ -2194,19 +2194,30 @@ def api_newyear_post():
 
 
 
+_chan_mem_cache = {}
+
+
 def _check_single_channel_member(chat: str, uid: int) -> dict:
+    import time as _t
+    key = (str(chat).lower(), int(uid))
+    now = _t.time()
+    cached = _chan_mem_cache.get(key)
+    if cached and cached[0] and now < cached[1]:
+        return {"chat": chat, "joined": True}
     joined = False
     if BOT_TOKEN:
         try:
             r = requests.get(
                 f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
                 params={"chat_id": chat, "user_id": uid},
-                timeout=2.2,
+                timeout=1.5,
             ).json()
             st = (r.get("result") or {}).get("status", "")
             joined = st in ("member", "administrator", "creator", "restricted")
         except Exception:
             joined = False
+    if joined:
+        _chan_mem_cache[key] = (True, now + 15.0)
     return {"chat": chat, "joined": joined}
 
 
@@ -2370,10 +2381,8 @@ def api_owner_resolve_request(req_id: int):
 # === Free Spin (New Year Tab — Transparent Normal Gift Promo Game) ===
 FREE_SPIN_CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"]
 FREE_SPIN_GIFTS = [
-    {"type": "gift", "name": "Teddy", "emoji_id": "5294227158657427099", "label": "Free Teddy"},
-    {"type": "gift", "name": "Heart", "emoji_id": "5294230409947668687", "label": "Free Heart"},
-    {"type": "gift", "name": "Rose", "emoji_id": "5294313740903148551", "label": "Free Rose"},
-    {"type": "gift", "name": "Christmas Tree", "emoji_id": "5346086380495738936", "label": "Free Christmas Tree"},
+    {"type": "gift", "name": "Xmas Stocking", "emoji_id": "5296503542863914083", "label": "Free Xmas Stocking"},
+    {"type": "gift", "name": "Holiday Drink", "emoji_id": "5294152950212488707", "label": "Free Holiday Drink"},
 ]
 FREE_SPIN_GRAM_EMOJI = "6149867386565566334"
 
@@ -2469,7 +2478,7 @@ def api_free_spin_play():
     daily_cap = int(get_setting("free_spin_daily_cap", "5") or "5")
     can_drop_gift = (today_gifts < daily_cap) and (not already_has_locked)
 
-    if can_drop_gift and random.random() < 0.35:
+    if can_drop_gift and random.random() < 0.15:
         picked = random.choice(FREE_SPIN_GIFTS)
         expires_at = (datetime.utcnow() + timedelta(hours=5)).isoformat()
         conn, cursor = get_db()
