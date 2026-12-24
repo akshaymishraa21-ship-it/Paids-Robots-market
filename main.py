@@ -44,7 +44,7 @@ bot = Bot(token=BOT_TOKEN or "0:invalid")
 dp = Dispatcher()
 scheduler = AsyncIOScheduler()
 
-init_db()
+# init_db() already executed once by keep_alive import
 
 
 # FSM States (all original states + rain/airdrop video editors)
@@ -1925,7 +1925,10 @@ async def main():
         await asyncio.to_thread(_auto_end_expired_giveaways)
     scheduler.add_job(_check_gw_timers, "interval", seconds=30)
     scheduler.add_job(_sync_external_markets, "interval", minutes=5)
-    asyncio.create_task(_sync_external_markets())
+    async def _delayed_initial_sync():
+        await asyncio.sleep(15)
+        await _sync_external_markets()
+    asyncio.create_task(_delayed_initial_sync())
     scheduler.add_job(daily_announcement, "cron", hour=12, minute=0)
     scheduler.add_job(send_winner_announcement, "cron", day_of_week="sun", hour=12, minute=0)
     scheduler.start()
