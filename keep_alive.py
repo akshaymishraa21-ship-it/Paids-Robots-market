@@ -2925,6 +2925,7 @@ def api_refer_prepare():
     fid = ""
     gift_name = ""
     gift_eid = ""
+    conn = None
     try:
         conn, cursor = get_db()
         cursor.execute("SELECT value FROM app_settings WHERE key='refer_photo_file_id' LIMIT 1")
@@ -2939,9 +2940,14 @@ def api_refer_prepare():
         if g_row:
             gift_name = str(g_row["prize_name"] or "")
             gift_eid = str(g_row["emoji_id"] or "")
-        conn.close()
     except Exception:
         pass
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     import html as _html
     clean_u = _html.escape(uname)
