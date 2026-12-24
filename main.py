@@ -1845,7 +1845,38 @@ async def refund_fragment_order_alias(call: CallbackQuery):
     await call.answer("Refunded!")
 
 
-@dp.message()
+# --- /refer OWNER COMMAND (Saves custom photo shown when users share Free Spin / referrals) ---
+class ReferPhotoState(StatesGroup):
+    waiting_photo = State()
+
+
+@dp.message(F.chat.type == "private", Command("refer"))
+async def cmd_refer_photo(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    await state.clear()
+    await state.set_state(ReferPhotoState.waiting_photo)
+    await message.reply("🖼 Send the <b>photo</b> you want shown whenever users share their <b>Free Spin / Gift referral link</b>.", parse_mode="HTML")
+
+
+@dp.message(F.chat.type == "private", ReferPhotoState.waiting_photo, F.photo)
+async def save_refer_photo(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    file_id = message.photo[-1].file_id
+    set_setting("refer_photo_file_id", file_id)
+    await state.clear()
+    await message.reply("✅ Saved! This photo will now appear on the <b>Free Spin referral / share</b> screen.", parse_mode="HTML")
+
+
+@dp.message(F.chat.type == "private", ReferPhotoState.waiting_photo)
+async def save_refer_photo_invalid(message: Message):
+    if not is_disturbor_dm(message):
+        return
+    await message.reply("Please send a <b>photo</b> (or /cancel to exit).", parse_mode="HTML")
+
+
+@dp.message(F.chat.type.in_({"group", "supergroup"}))
 async def track_stars_and_activity(message: Message):
     if message.chat.type not in ("group", "supergroup"):
         return
@@ -1938,35 +1969,7 @@ async def main():
 
 
 
-# --- /refer OWNER COMMAND (Saves custom photo shown when users share Free Spin / referrals) ---
-class ReferPhotoState(StatesGroup):
-    waiting_photo = State()
 
-
-@dp.message(F.chat.type == "private", Command("refer"))
-async def cmd_refer_photo(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    await state.clear()
-    await state.set_state(ReferPhotoState.waiting_photo)
-    await message.reply("🖼 Send the <b>photo</b> you want shown whenever users share their <b>Free Spin / Gift referral link</b>.", parse_mode="HTML")
-
-
-@dp.message(F.chat.type == "private", ReferPhotoState.waiting_photo, F.photo)
-async def save_refer_photo(message: Message, state: FSMContext):
-    if not is_disturbor_dm(message):
-        return
-    file_id = message.photo[-1].file_id
-    set_setting("refer_photo_file_id", file_id)
-    await state.clear()
-    await message.reply("✅ Saved! This photo will now appear on the <b>Free Spin referral / share</b> screen.", parse_mode="HTML")
-
-
-@dp.message(F.chat.type == "private", ReferPhotoState.waiting_photo)
-async def save_refer_photo_invalid(message: Message):
-    if not is_disturbor_dm(message):
-        return
-    await message.reply("Please send a <b>photo</b> (or /cancel to exit).", parse_mode="HTML")
 
 
 
