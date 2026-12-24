@@ -2688,7 +2688,7 @@
           </div>
           <p class="small-note" style="margin-bottom:10px;">Subscribe to all 3 channels to unlock the Free Spin wheel:</p>
           <div id="spinJoinSheetRows" style="display:flex;flex-direction:column;gap:7px;margin-bottom:12px;">${rows}</div>
-          <button id="spinVerifyJoinBtn" type="button" class="glass-btn primary full" style="padding:12px;font-weight:800;">✓ Tap here if you joined</button>
+          <button id="spinVerifyJoinBtn" type="button" class="glass-btn primary full" style="padding:12px;font-weight:800;">Check</button>
         </div>`;
       m.classList.add("open");
 
@@ -2712,7 +2712,7 @@
           m.classList.remove("open");
           onReady();
         } else {
-          vb.textContent = "✓ Tap here if you joined";
+          vb.textContent = "Check";
           showToast("Join all 3 channels first!", 2800);
         }
       };
@@ -2786,11 +2786,12 @@
       wheel.classList.remove("idle-spin");
       void wheel.offsetWidth;
       const key = `${data.prize_type}:${data.prize_name}`;
-      const gramSlices = [0, 2, 4, 6];
-      const segIdx = data.prize_type === "gram"
-        ? gramSlices[Math.floor(Math.random() * gramSlices.length)]
-        : (SEG_INDEX[key] !== undefined ? SEG_INDEX[key] : 1);
-      const targetAngle = 360 - (segIdx * 45 + 22.5);
+      let targetAngle = 0;
+      if (data.prize_type !== "gram") {
+        const hit = wheel.querySelector(`[data-prize-key="gift:${data.prize_name}"]`);
+        const ang = hit ? parseFloat(hit.dataset.angle || "90") : 90;
+        targetAngle = (360 - (ang % 360)) % 360;
+      }
       wheelDeg += (360 * 6) + targetAngle - (wheelDeg % 360);
       wheel.style.transition = "transform 5s cubic-bezier(0.10, 0.88, 0.16, 1)";
       wheel.style.transform = `rotate(${wheelDeg}deg)`;
@@ -2851,7 +2852,7 @@
   // Append static Gram premium emoji (6147418185759991436) right after numeric prices in Market Gift cards
   (function decorateMarketGiftPrices() {
     const apply = () => {
-      document.querySelectorAll("#tab-all .nft-scroll-price, #shop-scroll .nft-scroll-price, #rent-scroll .nft-scroll-price, #fragment-scroll .nft-scroll-price").forEach((el) => {
+      document.querySelectorAll("#tab-all .cat-price, #tab-all .nft-scroll-price, #shop-scroll .cat-price, #shop-scroll .nft-scroll-price, #rent-scroll .cat-price, #rent-scroll .nft-scroll-price, #fragment-scroll .cat-price, #fragment-scroll .nft-scroll-price").forEach((el) => {
         if (el.dataset.gramEmojiDone) return;
         const m = String(el.textContent || "").match(/(\d+(?:\.\d+)?)/);
         if (!m) return;
@@ -2865,6 +2866,81 @@
     const tabAll = document.getElementById("tab-all");
     if (tabAll) obs.observe(tabAll, { childList: true, subtree: true });
     apply();
+  })();
+
+
+  // === v16: Dual-Ring Wheel (1 Gram Emoji ONLY + ALL 49 Static Gift Emojis) + Mix Strip ===
+  (function initV16MultiWheel() {
+    const EXTRA_4 = [
+      ["Teddy", "5294227158657427099"],
+      ["Heart", "5294230409947668687"],
+      ["Rose", "5294313740903148551"],
+      ["Christmas Tree", "5346086380495738936"],
+    ];
+    const ALL_49_GIFTS = [...EXTRA_4, ...(window.PAIDS_45_GIFTS || [])];
+    const GRAM_EID = "6149867386565566334";
+
+    // Build compact static mix collage strip at top of Free Spin card
+    const strip = document.getElementById("freeSpinMixStrip");
+    if (strip && ALL_49_GIFTS.length) {
+      strip.innerHTML = ALL_49_GIFTS.slice(0, 24).map(([name, eid]) =>
+        `<span class="tg-emoji-box" data-tg-emoji="${eid}" data-emoji-static="1" title="${name}"></span>`
+      ).join("");
+      strip.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+        if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+      });
+    }
+
+    // Build 2 concentric rings inside #spinWheelBoard:
+    // ONLY 1 Gram slice (at angle 0° top!) + ALL 49 gift emojis around outer & inner rings
+    const board = document.getElementById("spinWheelBoard");
+    if (!board) return;
+
+    // Preserve hub only
+    const hub = board.querySelector(".wheel-center-hub");
+    board.innerHTML = "";
+    if (hub) board.appendChild(hub);
+
+    const frag = document.createDocumentFragment();
+
+    // 1 single Gram emoji slice at angle 0° (top, radius 124px)
+    const gramEl = document.createElement("div");
+    gramEl.className = "wheel-ring-item gram-main";
+    gramEl.dataset.prizeKey = "gram:0.01 Gram";
+    gramEl.style.transform = "rotate(0deg) translateY(-122px) rotate(0deg)";
+    gramEl.innerHTML = `<span class="tg-emoji-box" data-tg-emoji="${GRAM_EID}" data-emoji-static="1"></span>`;
+    frag.appendChild(gramEl);
+
+    // Outer ring: 27 gifts (skipping angle 0° reserved for the 1 Gram emoji!)
+    const outerCount = 27;
+    ALL_49_GIFTS.slice(0, outerCount).forEach(([name, eid], idx) => {
+      const deg = (idx + 1) * (360 / (outerCount + 1));
+      const slot = document.createElement("div");
+      slot.className = "wheel-ring-item";
+      slot.dataset.prizeKey = `gift:${name}`;
+      slot.dataset.angle = String(deg);
+      slot.style.transform = `rotate(${deg}deg) translateY(-126px) rotate(${-deg}deg)`;
+      slot.innerHTML = `<span class="tg-emoji-box" data-tg-emoji="${eid}" data-emoji-static="1"></span>`;
+      frag.appendChild(slot);
+    });
+
+    // Inner ring: remaining 22 gifts (radius 82px)
+    const innerGifts = ALL_49_GIFTS.slice(outerCount);
+    innerGifts.forEach(([name, eid], idx) => {
+      const deg = idx * (360 / innerGifts.length);
+      const slot = document.createElement("div");
+      slot.className = "wheel-ring-item";
+      slot.dataset.prizeKey = `gift:${name}`;
+      slot.dataset.angle = String(deg);
+      slot.style.transform = `rotate(${deg}deg) translateY(-82px) rotate(${-deg}deg)`;
+      slot.innerHTML = `<span class="tg-emoji-box" data-tg-emoji="${eid}" data-emoji-static="1"></span>`;
+      frag.appendChild(slot);
+    });
+
+    board.appendChild(frag);
+    board.querySelectorAll("[data-tg-emoji]").forEach((el) => {
+      if (typeof renderCustomEmoji === "function") renderCustomEmoji(el, el.getAttribute("data-tg-emoji"));
+    });
   })();
 
 })();
