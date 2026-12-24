@@ -7,6 +7,10 @@ import json
 from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import (
+    InlineQuery,
+    InlineQueryResultCachedPhoto,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
     Message,
     ErrorEvent,
     InlineKeyboardMarkup,
@@ -1959,6 +1963,48 @@ async def save_refer_photo_invalid(message: Message):
     if not is_disturbor_dm(message):
         return
     await message.reply("Please send a <b>photo</b> (or /cancel to exit).", parse_mode="HTML")
+
+
+
+
+@dp.inline_query()
+async def handle_refer_inline_query(inline_query: InlineQuery):
+    uid = inline_query.from_user.id
+    uname = inline_query.from_user.username or inline_query.from_user.first_name or "Friend"
+    ref_link = f"https://t.me/Paidsgame?startapp=spin_{uid}"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="Play Free Spin & Win Gifts", url=ref_link)]]
+    )
+    fid = (get_setting("refer_photo_file_id", "") or "").strip()
+    caption = (
+        f'<tg-emoji emoji-id="5357122170113797209">🎉</tg-emoji> <b>Happy New Year 2027!!</b>\n\n'
+        f'Join <b>@{html.escape(uname.lstrip("@"))}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!'
+    )
+    results = []
+    if fid:
+        results.append(
+            InlineQueryResultCachedPhoto(
+                id=f"refer_{uid}",
+                photo_file_id=fid,
+                caption=caption,
+                parse_mode="HTML",
+                reply_markup=kb,
+            )
+        )
+    else:
+        results.append(
+            InlineQueryResultArticle(
+                id=f"refer_{uid}",
+                title="Share @Paidsgame Free Spin",
+                description="Send your personal referral invite button",
+                input_message_content=InputTextMessageContent(
+                    message_text=caption,
+                    parse_mode="HTML",
+                ),
+                reply_markup=kb,
+            )
+        )
+    await inline_query.answer(results, cache_time=10, is_personal=True)
 
 
 if __name__ == "__main__":
