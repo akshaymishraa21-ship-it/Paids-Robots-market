@@ -11,6 +11,7 @@ USE_POSTGRES = bool(DATABASE_URL)
 if USE_POSTGRES:
     import psycopg2
     import psycopg2.extras
+    import psycopg2.pool
 
 
 def _translate_sql_for_pg(sql: str) -> str:
@@ -126,9 +127,31 @@ class _PGCursorWrapper:
         return self._cur.fetchall()
 
 
+_pg_pool = None
+_pg_pool_lock = threading.Lock()
+
+
+def _get_pg_pool():
+    global _pg_pool
+    if _pg_pool is None:
+        with _pg_pool_lock:
+            if _pg_pool is None:
+                import os as _os
+                max_c = max(2, min(12, int(_os.getenv("PG_POOL_MAX", "8") or "8")))
+                _pg_pool = psycopg2.pool.ThreadedConnectionPool(
+                    minconn=1,
+                    maxconn=max_c,
+                    dsn=DATABASE_URL,
+                    connect_timeout=10,
+                )
+    return _pg_pool
+
+
 class _PGConnWrapper:
-    def __init__(self, raw_conn):
+    def __init__(self, raw_conn, pool=None):
         self._conn = raw_conn
+        self._pool = pool
+        self._closed = False
 
     def cursor(self):
         return _PGCursorWrapper(self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor))
@@ -142,17 +165,58 @@ class _PGConnWrapper:
         self._conn.commit()
 
     def rollback(self):
-        self._conn.rollback()
+        try:
+            self._conn.rollback()
+        except Exception:
+            pass
 
     def close(self):
-        self._conn.close()
+        if self._closed:
+            return
+        self._closed = True
+        if self._pool is not None:
+            is_bad = bool(getattr(self._conn, "closed", 0))
+            if not is_bad:
+                try:
+                    # Clean up any open/aborted transaction before returning to pool
+                    self._conn.rollback()
+                except Exception:
+                    is_bad = True
+            try:
+                self._pool.putconn(self._conn, close=is_bad)
+            except Exception:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+        else:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
 
 
 def get_db():
     if USE_POSTGRES:
-        raw = psycopg2.connect(DATABASE_URL)
-        conn = _PGConnWrapper(raw)
-        return conn, conn.cursor()
+        import time as _time
+        pool = _get_pg_pool()
+        last_err = None
+        for attempt in range(8):
+            try:
+                raw = pool.getconn()
+                # Verify connection isn't stale/closed
+                if getattr(raw, "closed", 0):
+                    try:
+                        pool.putconn(raw, close=True)
+                    except Exception:
+                        pass
+                    raw = pool.getconn()
+                conn = _PGConnWrapper(raw, pool=pool)
+                return conn, conn.cursor()
+            except Exception as err:
+                last_err = err
+                _time.sleep(0.15 * (attempt + 1))
+        raise last_err
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
