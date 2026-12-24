@@ -1060,24 +1060,31 @@ async def cmd_tip(message: Message):
     target_user = message.reply_to_message.from_user
     if sender_id == target_user.id:
         return await message.reply("⚠️ Cannot tip yourself!")
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (sender_id,))
-    s_bal = (cursor.fetchone() or [0.0])[0]
-    if s_bal < amount_val:
-        conn.close()
-        return await message.reply(f"❌ Insufficient balance (${s_bal:.2f}).")
-    cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (amount_val, sender_id))
-    cursor.execute(
-        "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
-        "ON CONFLICT(user_id) DO UPDATE SET balance=balance+?",
-        (target_user.id, target_user.username or target_user.first_name, amount_val, amount_val),
-    )
-    conn.commit()
-    conn.close()
+    conn = None
+    try:
+        conn, cursor = get_db()
+        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (sender_id,))
+        row = cursor.fetchone()
+        s_bal = float(row[0] or 0.0) if row else 0.0
+        if s_bal < amount_val:
+            return await message.reply(f"❌ Insufficient balance (${s_bal:.2f}).")
+        cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0) - ? WHERE user_id=?", (amount_val, sender_id))
+        target_name = str(target_user.username or target_user.first_name or "User")
+        cursor.execute(
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, balance=COALESCE(user_balances.balance, 0) + ?",
+            (int(target_user.id), target_name, amount_val, amount_val),
+        )
+        conn.commit()
+    except Exception as e:
+        return await message.reply(f"⚠️ Tip failed: {html.escape(str(e))}", parse_mode="HTML")
+    finally:
+        if conn:
+            conn.close()
     bot_info = await bot.get_me()
     markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🚀 Start Bot in DM", url=f"https://t.me/{bot_info.username}?start=claim")]])
     await message.reply(
-        f"<b>@{sender_uname}</b> tipped <b>${amount_val:.2f}</b> to <b>@{target_user.username or target_user.first_name}</b>!",
+        f"<b>@{html.escape(str(sender_uname))}</b> tipped <b>${amount_val:.2f}</b> to <b>@{html.escape(str(target_user.username or target_user.first_name or 'User'))}</b>!",
         reply_markup=markup,
         parse_mode="HTML",
     )
@@ -1222,10 +1229,17 @@ async def cmd_game(message: Message):
     emoji = GAME_EMOJIS[cmd_name]
     uid = message.from_user.id
     uname = message.from_user.username or message.from_user.first_name
-    conn, cursor = get_db()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
-    bal = (cursor.fetchone() or [0.0])[0]
-    conn.close()
+    conn = None
+    try:
+        conn, cursor = get_db()
+        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
+        _row = cursor.fetchone()
+        bal = float(_row[0] or 0.0) if _row else 0.0
+    except Exception as e:
+        return await message.reply(f"⚠️ Could not check balance: {html.escape(str(e))}", parse_mode="HTML")
+    finally:
+        if conn:
+            conn.close()
     parts = message.text.split()
     if len(parts) < 2:
         return await message.reply(f"⚠️ Usage: `/{cmd_name} <amount>`", parse_mode="Markdown")
@@ -1282,10 +1296,10 @@ async def handle_dice(message: Message):
         w, br = m["wager"], m["bot_roll"]
         conn, cursor = get_db()
         if roll > br:
-            cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, uid))
+            cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)+? WHERE user_id=?", (w, uid))
             res = f"🎉 You won +{fmt_chat_bal(w)}!"
         elif roll < br:
-            cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, uid))
+            cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)-? WHERE user_id=?", (w, uid))
             res = f"😢 You lost -{fmt_chat_bal(w)}."
         else:
             res = "🤝 Tie!"
@@ -1306,12 +1320,12 @@ async def handle_dice(message: Message):
             w, cr, or_ = m["wager"], m["c_roll"], m["o_roll"]
             conn, cursor = get_db()
             if cr > or_:
-                cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, m["c_id"]))
-                cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, m["o_id"]))
+                cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)+? WHERE user_id=?", (w, m["c_id"]))
+                cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)-? WHERE user_id=?", (w, m["o_id"]))
                 res = f"🏆 @{m['c_uname']} won +{fmt_chat_bal(w)}!"
             elif or_ > cr:
-                cursor.execute("UPDATE user_balances SET balance=balance-? WHERE user_id=?", (w, m["c_id"]))
-                cursor.execute("UPDATE user_balances SET balance=balance+? WHERE user_id=?", (w, m["o_id"]))
+                cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)-? WHERE user_id=?", (w, m["c_id"]))
+                cursor.execute("UPDATE user_balances SET balance=COALESCE(balance, 0)+? WHERE user_id=?", (w, m["o_id"]))
                 res = f"🏆 @{m['o_uname']} won +{fmt_chat_bal(w)}!"
             else:
                 res = "🤝 Tie!"
