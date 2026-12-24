@@ -2940,8 +2940,13 @@ def api_refer_prepare():
         )
         g_row = cursor.fetchone()
         if g_row:
-            gift_name = str(g_row["prize_name"] or "")
-            gift_eid = str(g_row["emoji_id"] or "")
+            gift_name = str(g_row["prize_name"] or "").strip()
+            gift_eid = str(g_row["emoji_id"] or "").strip()
+            if gift_name and not gift_eid:
+                for _g in FREE_SPIN_GIFTS_45:
+                    if str(_g.get("name") or "").strip().lower() == gift_name.lower():
+                        gift_eid = str(_g.get("emoji_id") or "").strip()
+                        break
     except Exception:
         pass
     finally:
@@ -3003,8 +3008,9 @@ def api_refer_prepare():
             timeout=5.0,
         )
         data = r.json()
-        # If Telegram rejects <tg-emoji> for a bot without a Fragment collectible username, retry cleanly with fallback Unicode emojis
+        # Log exact Telegram response if first attempt fails, then retry with plain Unicode fallback only if rejected
         if not data.get("ok"):
+            print(f"[refer/prepare] Telegram rejected custom emoji attempt: {data.get('description')}", flush=True)
             plain_cap = re.sub(r"<tg-emoji[^>]*>(.*?)</tg-emoji>", r"\1", caption)
             retry_obj = dict(result_obj)
             if retry_obj.get("type") == "photo":
