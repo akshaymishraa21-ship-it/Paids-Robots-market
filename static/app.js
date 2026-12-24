@@ -1232,6 +1232,8 @@
       url,
       image: img,
       days: Number(item.min_days || 1),
+      min_days: Number(item.min_days || 1),
+      max_days: Number(item.max_days || 30),
     }).replace(/"/g, "&quot;");
     const imgHtml = img
       ? `<img src="${img}" alt="${title}" loading="lazy" />`
@@ -1329,6 +1331,7 @@
       ]);
       shopCache = shopRes.items || [];
       rentCache = rentRes.items || [];
+      window.__rentServiceFee = Number(rentRes.service_fee_gram ?? 0.12);
       const rBadge = document.getElementById("rentTotalBadge");
       if (rBadge) rBadge.textContent = `${rentCache.length} live`;
     } catch (_) {}
@@ -1349,8 +1352,38 @@
         const tx = document.getElementById("buyConfirmText");
         const yb = document.getElementById("buyConfirmYesBtn");
         if (t) t.textContent = item.source === "rent" ? "Confirm Rental" : "Confirm Purchase";
-        if (tx) tx.textContent = `Are you sure you want to ${label} "${item.title}" for ${Number(item.price_gram).toFixed(2)}?`;
         if (yb) yb.textContent = item.source === "rent" ? "Yes, Rent" : "Yes, Buy";
+        if (item.source === "rent" && tx) {
+          const minD = Math.max(1, Number(item.min_days || 1));
+          const maxD = Math.max(minD, Number(item.max_days || 30));
+          const fee = Number(window.__rentServiceFee ?? 0.12);
+          item.days = Math.min(maxD, Math.max(minD, Number(item.days || minD)));
+          const renderRentCalc = () => {
+            const base = Number(item.price_gram || 0) * item.days;
+            const total = base + fee;
+            tx.innerHTML = `
+              <div style="margin-bottom:8px;">Rent <strong>${item.title}</strong> (${minD}–${maxD} days available)</div>
+              <div class="rent-stepper">
+                <button type="button" id="rentMinusBtn">−</button>
+                <span class="rent-days-val" id="rentDaysVal">${item.days} day${item.days > 1 ? "s" : ""}</span>
+                <button type="button" id="rentPlusBtn">+</button>
+              </div>
+              <div class="small-note" style="text-align:left;line-height:1.6;">
+                Rental (${item.days}d): <strong>${base.toFixed(2)} Gram</strong><br/>
+                Service &amp; Network Fee: <strong>+${fee.toFixed(2)} Gram</strong><br/>
+                Total: <strong style="color:#7cb9ff;font-size:15px;">${total.toFixed(2)} Gram</strong>
+              </div>`;
+            document.getElementById("rentMinusBtn")?.addEventListener("click", () => {
+              if (item.days > minD) { item.days -= 1; renderRentCalc(); }
+            });
+            document.getElementById("rentPlusBtn")?.addEventListener("click", () => {
+              if (item.days < maxD) { item.days += 1; renderRentCalc(); }
+            });
+          };
+          renderRentCalc();
+        } else if (tx) {
+          tx.textContent = `Are you sure you want to ${label} "${item.title}" for ${Number(item.price_gram).toFixed(2)}?`;
+        }
         document.getElementById("buyConfirmModal")?.classList.add("open");
       });
     });
@@ -2504,33 +2537,68 @@
     document.getElementById("openFreeLiveGwBtn")?.addEventListener("click", () => openFullscreenGw("active"));
     document.getElementById("openEndedGwBtn")?.addEventListener("click", () => openFullscreenGw("ended"));
 
-    // --- CLEAN, FAST 12-SLICE FREE SPIN WHEEL (NO 70-EMOJI FLOOD!) ---
-    const WHEEL_12 = [
-      { key: "gram:0.01 Gram", eid: "6149867386565566334", isGram: true },   // 0 (ONLY 1 Gram slice!)
-      { key: "gift:Xmas Stocking", eid: "5296503542863914083" },             // 1
-      { key: "gift:Jelly Bunny", eid: "5294433321382604037" },               // 2
-      { key: "gift:Teddy", eid: "5294227158657427099" },                     // 3
-      { key: "gift:Heart", eid: "5294230409947668687" },                     // 4
-      { key: "gift:Holiday Drink", eid: "5294152950212488707" },             // 5
-      { key: "gift:Rose", eid: "5294313740903148551" },                      // 6
-      { key: "gift:Christmas Tree", eid: "5346086380495738936" },            // 7
-      { key: "gift:Snoop Dogg", eid: "5438343910101381922" },                // 8
-      { key: "gift:Witch Hat", eid: "5294407942420850746" },                 // 9
-      { key: "gift:Snow Globe", eid: "5294122623448411968" },                // 10
-      { key: "gift:Crystal Ball", eid: "5296408130165434029" },              // 11
+    // --- FAST 41-SLOT DUAL-RING FREE SPIN WHEEL (1 Gram + 40 Verified Gifts & Premium) ---
+    const WHEEL_41 = [
+      { key: "gram:0.01 Gram", eid: "6149867386565566334", isGram: true },
+      { key: "gift:Xmas Stocking", eid: "5296503542863914083" },
+      { key: "gift:Holiday Drink", eid: "5294152950212488707" },
+      { key: "gift:Premium", eid: "5249273776079640466" },
+      { key: "gift:Teddy", eid: "5294227158657427099" },
+      { key: "gift:Heart", eid: "5294230409947668687" },
+      { key: "gift:Rose", eid: "5294313740903148551" },
+      { key: "gift:Christmas Tree", eid: "5346086380495738936" },
+      { key: "gift:Jelly Bunny", eid: "5294433321382604037" },
+      { key: "gift:Snoop Dogg", eid: "5438343910101381922" },
+      { key: "gift:Witch Hat", eid: "5294407942420850746" },
+      { key: "gift:Snow Globe", eid: "5294122623448411968" },
+      { key: "gift:Crystal Ball", eid: "5296408130165434029" },
+      { key: "gift:G14", eid: "5293995333502659023" },
+      { key: "gift:G15", eid: "5293999143138649509" },
+      { key: "gift:G16", eid: "5294002579112487045" },
+      { key: "gift:G17", eid: "5294021605817608143" },
+      { key: "gift:G18", eid: "5294022250062703366" },
+      { key: "gift:G19", eid: "5294047418571056509" },
+      { key: "gift:G20", eid: "5294072196237386909" },
+      { key: "gift:G21", eid: "5294083354562422010" },
+      { key: "gift:G22", eid: "5294138656561326408" },
+      { key: "gift:G23", eid: "5294178625526982264" },
+      { key: "gift:G24", eid: "5294179776578216709" },
+      { key: "gift:G25", eid: "5294179922607107797" },
+      { key: "gift:G26", eid: "5294180699996186933" },
+      { key: "gift:G27", eid: "5294202441120638009" },
+      { key: "gift:G28", eid: "5294223327546599315" },
+      { key: "gift:G29", eid: "5294226540182136848" },
+      { key: "gift:G30", eid: "5294234752159607809" },
+      { key: "gift:G31", eid: "5294244098008444529" },
+      { key: "gift:G32", eid: "5294251085920233518" },
+      { key: "gift:G33", eid: "5294256059492360435" },
+      { key: "gift:G34", eid: "5294260161186127696" },
+      { key: "gift:G35", eid: "5294271804842469571" },
+      { key: "gift:G36", eid: "5294290067043413049" },
+      { key: "gift:G37", eid: "5294323842666227457" },
+      { key: "gift:G38", eid: "5294326496956016271" },
+      { key: "gift:G39", eid: "5294329013806852963" },
+      { key: "gift:G40", eid: "5294352275349727298" },
+      { key: "gift:G41", eid: "5294374037949017337" },
     ];
+    const OUTER_COUNT = 24;
 
     const board = document.getElementById("spinWheelBoard");
     if (board) {
       const hub = board.querySelector(".wheel-center-hub");
       board.innerHTML = "";
       if (hub) board.appendChild(hub);
-      WHEEL_12.forEach((slot, idx) => {
-        const deg = idx * 30 + 15;
+      WHEEL_41.forEach((slot, idx) => {
+        const isOuter = idx < OUTER_COUNT;
+        const count = isOuter ? OUTER_COUNT : (WHEEL_41.length - OUTER_COUNT);
+        const pos = isOuter ? idx : (idx - OUTER_COUNT);
+        const deg = (pos * (360 / count));
+        slot.deg = deg;
+        const radius = isOuter ? -136 : -96;
         const el = document.createElement("div");
-        el.className = "wheel-12-item" + (slot.isGram ? " is-gram" : "");
+        el.className = "wheel-40-item" + (isOuter ? " is-outer" : "") + (slot.isGram ? " is-gram" : "");
         el.dataset.prizeKey = slot.key;
-        el.style.transform = `rotate(${deg}deg) translateY(-110px) rotate(${-deg}deg)`;
+        el.style.transform = `rotate(${deg}deg) translateY(${radius}px) rotate(${-deg}deg)`;
         el.innerHTML = `<span class="tg-emoji-box" data-tg-emoji="${slot.eid}" data-emoji-static="1" style="width:100%;height:100%;"></span>`;
         board.appendChild(el);
       });
@@ -2621,7 +2689,7 @@
           <div class="cat-title" style="font-size:20px;margin-bottom:6px;">${isGift ? `You won Free ${data.prize_name}!` : "You won 0.01!"}</div>
           <span class="tg-emoji-box" style="width:84px;height:84px;margin:6px auto 10px;" data-tg-emoji="${data.emoji_id}" data-emoji-static="1"></span>
           <p class="small-note" style="margin-bottom:14px;">${isGift
-            ? "Standard gift (not collectible). Invite <strong>3 verified friends</strong> within <strong>5 hours</strong> to submit your claim for owner approval."
+            ? "Standard gift (not collectible). Invite <strong>5 verified friends</strong> within <strong>5 hours</strong> to submit your claim for owner approval. Every verified friend is counted and you'll get a bot alert!"
             : "Added straight to your balance!"}</p>
           <a href="${shareUrl}" target="_blank" class="glass-btn primary full" style="margin-bottom:8px;text-decoration:none;">Send / Share Link</a>
           <button type="button" class="glass-btn full" onclick="document.getElementById('freeSpinWinModal').classList.remove('open')">Done</button>
@@ -2671,11 +2739,11 @@
       void board.offsetWidth;
 
       const targetKey = `${data.prize_type}:${data.prize_name}`;
-      const idx = WHEEL_12.findIndex((s) => s.key === targetKey);
-      const deg = (idx >= 0 ? idx : 0) * 30 + 15;
+      const slot = WHEEL_41.find((s) => s.key === targetKey) || WHEEL_41[0];
+      const deg = Number(slot.deg || 0);
       const stopAngle = (360 - (deg % 360)) % 360;
-      wheelDeg += (360 * 6) + stopAngle - (wheelDeg % 360);
-      board.style.transition = "transform 4.5s cubic-bezier(0.10, 0.88, 0.16, 1)";
+      wheelDeg += (360 * 8) + stopAngle - (wheelDeg % 360);
+      board.style.transition = "transform 2.8s cubic-bezier(0.08, 0.90, 0.14, 1)";
       board.style.transform = `rotate(${wheelDeg}deg)`;
 
       setTimeout(() => {
@@ -2685,7 +2753,7 @@
           document.getElementById("gramBalanceVal").textContent = String(Number(Number(data.gram_balance).toFixed(4)));
         }
         showSpinWinPopup(data);
-      }, 4600);
+      }, 2900);
     }
 
     document.getElementById("freeSpinBtn")?.addEventListener("click", doSpinPlay);
