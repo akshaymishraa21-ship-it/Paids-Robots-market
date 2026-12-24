@@ -1621,9 +1621,10 @@ async def handle_start(message: Message):
         return await message.reply(f"🎁 **Claim Center**\nChat Game Balance: **${bal:.2f}**", reply_markup=start_markup(), parse_mode="Markdown")
 
     await message.reply(
+        'New Year <tg-emoji emoji-id="5289831405658878873">🎉</tg-emoji>\n\n'
         "Welcome to PAIDSGAME — the largest NFT user number buying star premium rain gifting marketplace.\n"
         "Start trading today.",
-        reply_markup=start_markup(),
+        reply_markup=start_markup(), parse_mode="HTML",
     )
 
 
@@ -1979,9 +1980,30 @@ async def handle_refer_inline_query(inline_query: InlineQuery):
         inline_keyboard=[[InlineKeyboardButton(text="Play Free Spin & Win Gifts", url=ref_link)]]
     )
     fid = (get_setting("refer_photo_file_id", "") or "").strip()
+    gift_name = ""
+    gift_eid = ""
+    try:
+        conn, cur = get_db()
+        cur.execute(
+            "SELECT prize_name, emoji_id FROM free_spin_wins WHERE user_id=? AND prize_type='gift' ORDER BY id DESC LIMIT 1",
+            (uid,),
+        )
+        row = cur.fetchone()
+        conn.close()
+        if row:
+            gift_name = str(row["prize_name"] or "")
+            gift_eid = str(row["emoji_id"] or "")
+    except Exception:
+        pass
+    clean_u = html.escape(uname.lstrip("@"))
+    if gift_name and gift_eid:
+        gift_line = f'I Just won <tg-emoji emoji-id="6154379868185305520">🎁</tg-emoji> Free Collectible <b>{html.escape(gift_name)}</b> <tg-emoji emoji-id="{gift_eid}">🎁</tg-emoji>\n'
+    else:
+        gift_line = f'Spin now to win <tg-emoji emoji-id="6154379868185305520">🎁</tg-emoji> Free Collectible Gifts!\n'
     caption = (
-        f'<tg-emoji emoji-id="5357122170113797209">🎉</tg-emoji> <b>Happy New Year 2027!!</b>\n\n'
-        f'Join <b>@{html.escape(uname.lstrip("@"))}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!'
+        f'<tg-emoji emoji-id="6154379868185305520">🎉</tg-emoji> <b>Happy New Year 2027!!</b> <tg-emoji emoji-id="5289831405658878873">✨</tg-emoji>\n\n'
+        f'{gift_line}'
+        f'<tg-emoji emoji-id="6154722232913371823">✨</tg-emoji> Join <b>@{clean_u}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!'
     )
     results = []
     if fid:
