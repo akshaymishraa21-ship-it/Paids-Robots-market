@@ -2380,17 +2380,153 @@ def api_owner_resolve_request(req_id: int):
     return jsonify({"ok": True, "status": new_status})
 
 
-# === Free Spin (New Year Tab — Transparent Normal Gift Promo Game) ===
+# === Free Spin v20 (45 Exact Gifts, 24h/4h @Paidsgame Cooldown, Variety Rotation, Winner+Owner DM only) ===
 FREE_SPIN_CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"]
-FREE_SPIN_GIFTS = [
-    {"type": "gift", "name": "Xmas Stocking", "emoji_id": "5296503542863914083", "label": "Free Xmas Stocking"},
-    {"type": "gift", "name": "Holiday Drink", "emoji_id": "5294152950212488707", "label": "Free Holiday Drink"},
-]
 FREE_SPIN_GRAM_EMOJI = "6149867386565566334"
+FREE_SPIN_INVITES_REQ = 5
+
+FREE_SPIN_GIFTS_45 = [
+    {"type": "gift", "name": "Jelly Bunny", "emoji_id": "5294433321382604037"},
+    {"type": "gift", "name": "Toy Bear", "emoji_id": "5296247210625755745"},
+    {"type": "gift", "name": "Pet Snake", "emoji_id": "5294539733492326706"},
+    {"type": "gift", "name": "Snake Box", "emoji_id": "5294352275349727298"},
+    {"type": "gift", "name": "Lunar Snake", "emoji_id": "5294473217333816365"},
+    {"type": "gift", "name": "Snoop Dogg", "emoji_id": "5438343910101381922"},
+    {"type": "gift", "name": "Chill Flame", "emoji_id": "5422541471288950420"},
+    {"type": "gift", "name": "Vice Cream", "emoji_id": "5424839974577019568"},
+    {"type": "gift", "name": "Ice Cream", "emoji_id": "5321504719292630445"},
+    {"type": "gift", "name": "Lol Pop", "emoji_id": "5294374037949017337"},
+    {"type": "gift", "name": "Happy Brownie", "emoji_id": "5429319870279875032"},
+    {"type": "gift", "name": "Whip Cupcake", "emoji_id": "5999272209531541557"},
+    {"type": "gift", "name": "Instant Ramen", "emoji_id": "5431414916672151690"},
+    {"type": "gift", "name": "Candy Cane", "emoji_id": "5294179922607107797"},
+    {"type": "gift", "name": "Pool Float", "emoji_id": "5258467604548318339"},
+    {"type": "gift", "name": "Xmas Stocking", "emoji_id": "5296503542863914083"},
+    {"type": "gift", "name": "Holiday Drink", "emoji_id": "5294152950212488707"},
+    {"type": "gift", "name": "Spiced Wine", "emoji_id": "5294503363709264657"},
+    {"type": "gift", "name": "Hypno Lollipop", "emoji_id": "5251680495363712449"},
+    {"type": "gift", "name": "Big Year", "emoji_id": "5294502156823456113"},
+    {"type": "gift", "name": "Easter Egg", "emoji_id": "5197427559402335156"},
+    {"type": "gift", "name": "Homemade Cake", "emoji_id": "5294481347706905801"},
+    {"type": "gift", "name": "Witch Hat", "emoji_id": "5294407942420850746"},
+    {"type": "gift", "name": "Jester Hat", "emoji_id": "5294234752159607809"},
+    {"type": "gift", "name": "Hex Pot", "emoji_id": "5293999143138649509"},
+    {"type": "gift", "name": "Light Sword", "emoji_id": "5323313411625348624"},
+    {"type": "gift", "name": "Swag Bag", "emoji_id": "5438548896005520451"},
+    {"type": "gift", "name": "Bow Tie", "emoji_id": "5323292194486903352"},
+    {"type": "gift", "name": "Berry Box", "emoji_id": "5294180699996186933"},
+    {"type": "gift", "name": "Love Potion", "emoji_id": "5296319202867569954"},
+    {"type": "gift", "name": "Crystal Ball", "emoji_id": "5296408130165434029"},
+    {"type": "gift", "name": "Santa Hat", "emoji_id": "5294178625526982264"},
+    {"type": "gift", "name": "Snow Mittens", "emoji_id": "5294083354562422010"},
+    {"type": "gift", "name": "Snow Globe", "emoji_id": "5294122623448411968"},
+    {"type": "gift", "name": "Jingle Bells", "emoji_id": "5296704152196376592"},
+    {"type": "gift", "name": "Sleigh Bell", "emoji_id": "5294326496956016271"},
+    {"type": "gift", "name": "Winter Wreath", "emoji_id": "5294179776578216709"},
+    {"type": "gift", "name": "Ginger Cookie", "emoji_id": "5296605986423859518"},
+    {"type": "gift", "name": "Cookie Heart", "emoji_id": "5296408950504186559"},
+    {"type": "gift", "name": "Hanging Star", "emoji_id": "5294256059492360435"},
+    {"type": "gift", "name": "Desk Calendar", "emoji_id": "5294536301813458471"},
+    {"type": "gift", "name": "Tama Gadget", "emoji_id": "5294428807371975193"},
+    {"type": "gift", "name": "Star Notepad", "emoji_id": "5294290067043413049"},
+    {"type": "gift", "name": "Jack in the box", "emoji_id": "5429600722486327312"},
+    {"type": "gift", "name": "Party sparkler", "emoji_id": "5294406409117524942"},
+]
 
 
 def _check_user_channels(uid: int, channels):
     return _check_channels_parallel(uid, channels)
+
+
+def _has_paidsgame_tag(user: dict) -> bool:
+    if not user:
+        return False
+    full = f"{user.get('first_name') or ''} {user.get('last_name') or ''}".lower()
+    return "@paidsgame" in full or "paidsgame" in full
+
+
+def _get_spin_cooldown_info(uid: int, user: dict) -> dict:
+    has_tag = _has_paidsgame_tag(user)
+    cd_hours = 4 if has_tag else 24
+    last_iso = (get_setting(f"spin_last_{uid}", "") or "").strip()
+    now = datetime.utcnow()
+    next_dt = None
+    can_spin = True
+    remaining_sec = 0
+    if last_iso:
+        last_dt = _parse_utc_naive(last_iso)
+        if last_dt:
+            next_dt = last_dt + timedelta(hours=cd_hours)
+            if next_dt > now:
+                can_spin = False
+                remaining_sec = int((next_dt - now).total_seconds())
+    return {
+        "has_name_tag": has_tag,
+        "cooldown_hours": cd_hours,
+        "can_spin": can_spin,
+        "remaining_sec": max(0, remaining_sec),
+        "next_spin_at": (next_dt.isoformat() + "Z") if next_dt else None,
+    }
+
+
+def _get_user_invite_count(uid: int) -> int:
+    conn, cursor = get_db()
+    try:
+        cursor.execute("SELECT COUNT(*) AS cnt FROM free_spin_invites WHERE referrer_id=?", (int(uid),))
+        row = cursor.fetchone()
+        return int(row["cnt"] or 0) if row else 0
+    except Exception:
+        return 0
+    finally:
+        conn.close()
+
+
+def _dm_telegram(chat_id: int, message_html: str):
+    if not BOT_TOKEN or not chat_id:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={"chat_id": int(chat_id), "text": message_html, "parse_mode": "HTML", "disable_web_page_preview": "true"},
+            timeout=3,
+        )
+    except Exception:
+        pass
+
+
+def _notify_spin_win_private(uid: int, uname: str, prize_name: str, emoji_id: str, is_gift: bool):
+    inv_cnt = _get_user_invite_count(uid)
+    clean_u = html.escape(str(uname).lstrip("@") or f"id_{uid}")
+    if is_gift:
+        winner_msg = (
+            f'<tg-emoji emoji-id="5357122170113797209">🎉</tg-emoji> <b>Congratulations!</b>\n\n'
+            f'You won <tg-emoji emoji-id="{emoji_id}">🎁</tg-emoji> <b>{html.escape(prize_name)}</b>!\n'
+            f"It's in your inventory! Invite <b>5 friends</b> to withdraw ({inv_cnt}/5 verified)."
+        )
+    else:
+        winner_msg = (
+            f'<tg-emoji emoji-id="5357122170113797209">🎉</tg-emoji> <b>Congratulations!</b>\n\n'
+            f'You won <b>0.01 Gram</b> <tg-emoji emoji-id="{emoji_id}">💎</tg-emoji> — added straight to your balance!'
+        )
+    _dm_telegram(uid, winner_msg)
+
+    owner_msg = (
+        f'🎯 <b>New Spin Win</b>\n'
+        f'User: @{clean_u} (<code>{uid}</code>)\n'
+        f'Prize: <tg-emoji emoji-id="{emoji_id}">🎁</tg-emoji> <b>{html.escape(prize_name)}</b>\n'
+        f'Invites: <b>{inv_cnt}/{FREE_SPIN_INVITES_REQ}</b>'
+    )
+    _dm_telegram(OWNER_ID, owner_msg)
+
+
+def _notify_spin_referrer(ref_uid: int, invitee_name: str, total_inv: int, required: int = FREE_SPIN_INVITES_REQ, prize_name: str = ""):
+    clean_user = html.escape(str(invitee_name).lstrip("@") or "Someone")
+    prize_line = f"\nGift progress: <b>{html.escape(prize_name)}</b>" if prize_name else ""
+    msg = (
+        f"🎉 <b>@{clean_user}</b> opened <b>@Paidsgame</b> from your link!{prize_line}\n"
+        f"Verified invites: <b>{min(total_inv, required)}/{required}</b> (+0.01 Gram bonus added)"
+    )
+    _dm_telegram(ref_uid, msg)
 
 
 @app.route("/api/free-spin/check", methods=["GET"])
@@ -2400,40 +2536,16 @@ def api_free_spin_check():
         return jsonify({"ok": False, "error": "Unauthorized"}), 401
     uid = int(user["id"])
     all_ok, checks = _check_user_channels(uid, FREE_SPIN_CHANNELS)
-    conn, cursor = get_db()
-    cursor.execute(
-        "SELECT id, prize_type, prize_name, emoji_id, amount_gram, invites_required, invites_count, status, expires_at "
-        "FROM free_spin_wins WHERE user_id=? AND status IN ('locked','pending_review') ORDER BY id DESC LIMIT 1",
-        (uid,),
-    )
-    active_win = cursor.fetchone()
-    conn.close()
+    cd = _get_spin_cooldown_info(uid, user)
+    inv_cnt = _get_user_invite_count(uid)
     return jsonify({
         "ok": True,
         "all_joined": all_ok,
         "checks": checks,
-        "active_win": dict(active_win) if active_win else None,
-        "daily_gift_cap": int(get_setting("free_spin_daily_cap", "5") or "5"),
+        "invites_count": inv_cnt,
+        "invites_required": FREE_SPIN_INVITES_REQ,
+        **cd,
     })
-
-
-def _notify_spin_referrer(ref_uid: int, invitee_name: str, total_inv: int, required: int = 5, prize_name: str = ""):
-    if not BOT_TOKEN or not ref_uid:
-        return
-    try:
-        clean_user = html.escape(str(invitee_name).lstrip("@") or "Someone")
-        prize_line = f"\nGift progress: <b>{html.escape(prize_name)}</b>" if prize_name else ""
-        msg = (
-            f"🎉 <b>@{clean_user}</b> opened <b>@Paidsgame</b> from your link!{prize_line}\n"
-            f"Verified invites: <b>{min(total_inv, required)}/{required}</b> (+0.01 Gram bonus added)"
-        )
-        requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data={"chat_id": int(ref_uid), "text": msg, "parse_mode": "HTML"},
-            timeout=3,
-        )
-    except Exception:
-        pass
 
 
 @app.route("/api/free-spin/play", methods=["POST"])
@@ -2459,8 +2571,7 @@ def api_free_spin_play():
                 "error": "Join first! Subscribe to @Itspaids, @Joiwi and @Paidhat.",
             }), 400
 
-        INVITES_REQ = 5
-        # Track legitimate referral invite (new unique pair, all 3 channels verified above)
+        # Track legitimate referral invite (every valid unique invite IS counted)
         if ref_uid and ref_uid != uid:
             conn, cursor = get_db()
             try:
@@ -2479,64 +2590,81 @@ def api_free_spin_play():
                     ref_win = cursor.fetchone()
                     cursor.execute(
                         "UPDATE free_spin_wins SET invites_count=? WHERE user_id=? AND status='locked'",
-                        (min(total_inv, INVITES_REQ), ref_uid),
+                        (min(total_inv, FREE_SPIN_INVITES_REQ), ref_uid),
                     )
                     conn.commit()
                     atomic_adjust_gram_balance(ref_uid, "", 0.01)
                     log_history(ref_uid, f"id_{ref_uid}", "referral", f"Verified Free Spin invite from @{uname.lstrip('@') or uid}", "+0.01 gram")
-                    _log_to_paidhat(f"👥 <b>Free Spin Verified Invite</b>\nReferrer: <code>{ref_uid}</code>\nFriend: @{uname.lstrip('@') or uid}\nCount: <b>{total_inv}/{INVITES_REQ}</b>\nBonus: <b>+0.01 gram</b>")
-                    _notify_spin_referrer(ref_uid, uname or str(uid), total_inv, INVITES_REQ, ref_win["prize_name"] if ref_win else "")
+                    _notify_spin_referrer(ref_uid, uname or str(uid), total_inv, FREE_SPIN_INVITES_REQ, ref_win["prize_name"] if ref_win else "")
             except Exception:
                 pass
             finally:
                 conn.close()
 
-        # Check daily funded gift cap (PostgreSQL-safe TIMESTAMP comparison — NO LIKE!)
+        # Check 24h (or 4h with @Paidsgame in name) cooldown
+        cd = _get_spin_cooldown_info(uid, user)
+        if not cd["can_spin"]:
+            return jsonify({
+                "ok": False,
+                "cooldown": True,
+                "error": f"Next spin available in {cd['cooldown_hours']}h window (add @Paidsgame to your name for 4h spins).",
+                **cd,
+            }), 429
+
+        # Record spin timestamp immediately
+        now_dt = datetime.utcnow()
+        set_setting(f"spin_last_{uid}", now_dt.isoformat())
+        next_cd = _get_spin_cooldown_info(uid, user)
+
+        # Variety rotation: avoid giving the exact same prize key back-to-back across users
+        last_prize_key = (get_setting("last_spin_prize_key", "") or "").strip()
+        inv_cnt = _get_user_invite_count(uid)
+
+        # Daily gift cap check (PostgreSQL-safe TIMESTAMP comparison)
         conn, cursor = get_db()
-        today_start = datetime.utcnow().strftime("%Y-%m-%d 00:00:00")
+        today_start = now_dt.strftime("%Y-%m-%d 00:00:00")
         cursor.execute(
             "SELECT COUNT(*) AS cnt FROM free_spin_wins WHERE prize_type='gift' AND created_at >= ?",
             (today_start,),
         )
         today_gifts = int(cursor.fetchone()["cnt"] or 0)
-        cursor.execute(
-            "SELECT id FROM free_spin_wins WHERE user_id=? AND status IN ('locked','pending_review') LIMIT 1",
-            (uid,),
-        )
-        already_has_locked = bool(cursor.fetchone())
         conn.close()
 
-        daily_cap = int(get_setting("free_spin_daily_cap", "5") or "5")
-        can_drop_gift = (today_gifts < daily_cap) and (not already_has_locked)
+        daily_cap = int(get_setting("free_spin_daily_cap", "50") or "50")
+        prefer_gift = (last_prize_key == "gram:0.01 Gram") or (random.random() < 0.65)
 
-        if can_drop_gift and random.random() < 0.15:
-            picked = random.choice(FREE_SPIN_GIFTS)
-            expires_at = (datetime.utcnow() + timedelta(hours=5)).isoformat()
+        if today_gifts < daily_cap and prefer_gift:
+            candidates = [g for g in FREE_SPIN_GIFTS_45 if f"gift:{g['name']}" != last_prize_key]
+            picked = random.choice(candidates or FREE_SPIN_GIFTS_45)
+            set_setting("last_spin_prize_key", f"gift:{picked['name']}")
+            expires_at = (now_dt + timedelta(days=30)).isoformat()
             conn, cursor = get_db()
             cursor.execute(
                 "INSERT INTO free_spin_wins (user_id, username, prize_type, prize_name, emoji_id, amount_gram, invites_required, invites_count, status, expires_at, created_at) "
-                "VALUES (?, ?, 'gift', ?, ?, 0.0, ?, 0, 'locked', ?, ?)",
-                (uid, uname, picked["name"], picked["emoji_id"], INVITES_REQ, expires_at, datetime.utcnow().isoformat()),
+                "VALUES (?, ?, 'gift', ?, ?, 0.0, ?, ?, 'locked', ?, ?)",
+                (uid, uname, picked["name"], picked["emoji_id"], FREE_SPIN_INVITES_REQ, min(inv_cnt, FREE_SPIN_INVITES_REQ), expires_at, now_dt.isoformat()),
             )
             win_id = cursor.lastrowid
             conn.commit()
             conn.close()
-            log_history(uid, uname, "free_spin", f"Won {picked['label']} (normal gift, {INVITES_REQ} invites in 5h to claim)", "Normal Gift")
-            _log_to_paidhat(f"🎁 <b>Free Spin Win</b>\nUser: @{uname.lstrip('@') or uid}\nPrize: <b>{picked['label']}</b> (Normal Gift)\nStatus: Awaiting {INVITES_REQ} verified invites")
+            log_history(uid, uname, "free_spin", f"Won {picked['name']} (inventory gift)", "Won Gift")
+            _notify_spin_win_private(uid, uname, picked["name"], picked["emoji_id"], is_gift=True)
             return jsonify({
                 "ok": True,
                 "prize_type": "gift",
                 "win_id": win_id,
                 "prize_name": picked["name"],
-                "prize_label": f"Free {picked['name']}",
+                "prize_label": picked["name"],
                 "emoji_id": picked["emoji_id"],
-                "invites_required": INVITES_REQ,
-                "invites_count": 0,
-                "expires_at": expires_at,
+                "invites_required": FREE_SPIN_INVITES_REQ,
+                "invites_count": inv_cnt,
+                **next_cd,
             })
 
+        set_setting("last_spin_prize_key", "gram:0.01 Gram")
         ok_b, new_bal = atomic_adjust_gram_balance(uid, uname, 0.01)
         log_history(uid, uname, "free_spin", "Won 0.01 Gram in Free Spin", "+0.01 gram")
+        _notify_spin_win_private(uid, uname, "0.01 Gram", FREE_SPIN_GRAM_EMOJI, is_gift=False)
         return jsonify({
             "ok": True,
             "prize_type": "gram",
@@ -2545,6 +2673,9 @@ def api_free_spin_play():
             "emoji_id": FREE_SPIN_GRAM_EMOJI,
             "amount_gram": 0.01,
             "gram_balance": round(new_bal, 4),
+            "invites_required": FREE_SPIN_INVITES_REQ,
+            "invites_count": inv_cnt,
+            **next_cd,
         })
     except Exception as exc:
         print(f"[FREE_SPIN_ERROR] {exc}", flush=True)
@@ -2557,25 +2688,20 @@ def api_free_spin_my_wins():
     if not user:
         return jsonify({"ok": False, "error": "Unauthorized"}), 401
     uid = int(user["id"])
-    now = datetime.utcnow()
+    inv_cnt = _get_user_invite_count(uid)
     conn, cursor = get_db()
     cursor.execute(
         "SELECT id, prize_type, prize_name, emoji_id, invites_required, invites_count, status, expires_at, created_at "
-        "FROM free_spin_wins WHERE user_id=? AND prize_type='gift' ORDER BY id DESC LIMIT 20",
+        "FROM free_spin_wins WHERE user_id=? AND prize_type='gift' AND status IN ('locked','pending_review','approved') "
+        "ORDER BY id DESC LIMIT 50",
         (uid,),
     )
     rows = [dict(r) for r in cursor.fetchall()]
-    active = []
-    for r in rows:
-        exp = _parse_utc_naive(r.get("expires_at"))
-        if r["status"] == "locked" and exp and exp < now:
-            cursor.execute("UPDATE free_spin_wins SET status='expired' WHERE id=?", (r["id"],))
-            r["status"] = "expired"
-        if r["status"] in ("locked", "pending_review", "approved"):
-            active.append(r)
-    conn.commit()
     conn.close()
-    return jsonify({"ok": True, "wins": active})
+    for r in rows:
+        r["invites_count"] = inv_cnt
+        r["invites_required"] = FREE_SPIN_INVITES_REQ
+    return jsonify({"ok": True, "wins": rows, "invites_count": inv_cnt, "invites_required": FREE_SPIN_INVITES_REQ})
 
 
 @app.route("/api/free-spin/<int:win_id>/claim", methods=["POST"])
@@ -2585,33 +2711,43 @@ def api_free_spin_claim(win_id: int):
         return jsonify({"ok": False, "error": "Unauthorized"}), 401
     uid = int(user["id"])
     uname = user.get("username") or user.get("first_name") or ""
+    inv = _get_user_invite_count(uid)
     conn, cursor = get_db()
     cursor.execute("SELECT * FROM free_spin_wins WHERE id=? AND user_id=?", (win_id, uid))
     w = cursor.fetchone()
     if not w:
         conn.close()
         return jsonify({"ok": False, "error": "Gift not found"}), 404
-    exp = _parse_utc_naive(w["expires_at"])
-    if w["status"] == "locked" and exp and exp < datetime.utcnow():
-        cursor.execute("UPDATE free_spin_wins SET status='expired' WHERE id=?", (win_id,))
-        conn.commit()
+    if inv < FREE_SPIN_INVITES_REQ:
         conn.close()
-        return jsonify({"ok": False, "error": "5-hour claim window expired"}), 400
-    inv = int(w["invites_count"] or 0)
-    req = int(w["invites_required"] or 3)
-    if inv < req:
-        conn.close()
-        return jsonify({"ok": False, "need_invites": True, "invites_count": inv, "invites_required": req, "error": f"Invite {req - inv} more verified friend(s) to claim your Free {w['prize_name']}!"}), 400
-    cursor.execute("UPDATE free_spin_wins SET status='pending_review' WHERE id=?", (win_id,))
+        return jsonify({
+            "ok": False,
+            "need_invites": True,
+            "invites_count": inv,
+            "invites_required": FREE_SPIN_INVITES_REQ,
+            "error": f"Invite 5 people to withdraw (Current: {inv}/5)",
+        }), 400
+    cursor.execute("UPDATE free_spin_wins SET status='pending_review', invites_count=? WHERE id=?", (inv, win_id))
     cursor.execute(
         "INSERT INTO nft_connect_requests (user_id, username, item_title, external_id, ton_connect_link, status, created_at) "
         "VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-        (uid, uname, f"Free {w['prize_name']} (Normal Gift Claim)", f"spin_{win_id}", f"3/3 verified invites", datetime.utcnow().isoformat()),
+        (uid, uname, f"Won Gift Withdraw: {w['prize_name']}", f"spin_{win_id}", f"{inv}/5 verified invites", datetime.utcnow().isoformat()),
     )
     conn.commit()
     conn.close()
-    _log_to_paidhat(f"✅ <b>Free Gift Claim Ready for Review</b>\nUser: @{uname.lstrip('@') or uid}\nGift: <b>Free {w['prize_name']}</b>\nInvites: <b>{inv}/{req} verified</b>")
-    return jsonify({"ok": True, "status": "pending_review", "message": f"Claim submitted! @{uname.lstrip('@') or uid}'s Free {w['prize_name']} is waiting for owner approval."})
+    clean_u = html.escape(str(uname).lstrip("@") or f"id_{uid}")
+    _dm_telegram(
+        OWNER_ID,
+        f'📦 <b>Won Gift Withdraw Request</b>\n'
+        f'User: @{clean_u} (<code>{uid}</code>)\n'
+        f'Gift: <tg-emoji emoji-id="{w["emoji_id"]}">🎁</tg-emoji> <b>{html.escape(w["prize_name"])}</b>\n'
+        f'Verified Invites: <b>{inv}/{FREE_SPIN_INVITES_REQ}</b>',
+    )
+    return jsonify({
+        "ok": True,
+        "status": "pending_review",
+        "message": f"Withdrawal request sent for {w['prize_name']}! Owner @disturbor has been notified.",
+    })
 
 
 _refer_photo_cache = {"file_id": "", "bytes": None, "mime": "image/jpeg"}
