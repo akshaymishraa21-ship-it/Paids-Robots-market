@@ -8,7 +8,7 @@
   <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/bodymovin/5.12.2/lottie.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=15" />
+  <link rel="stylesheet" href="/static/styles.css?v=16" />
 </head>
 <body>
   <canvas id="snowCanvas"></canvas>
@@ -323,7 +323,6 @@
         <div class="splash-wordmark" style="font-size:24px;margin-bottom:6px;">Happy New Year</div>
         <p class="small-note" style="color:var(--text-secondary);margin-bottom:14px;">Thanks for being the part of Paids family</p>
         <div class="pill-row" style="justify-content:center;">
-          <a class="glass-btn" href="https://t.me/Joiwi" target="_blank" rel="noopener">@Joiwi</a>
           <a class="glass-btn" href="https://t.me/Paidsmarkets" target="_blank" rel="noopener">@Paidsmarkets</a>
           <a class="glass-btn" href="https://t.me/Itspaids" target="_blank" rel="noopener">@Itspaids</a>
         </div>
@@ -332,23 +331,17 @@
 
       <div class="card glass free-spin-card">
         <div class="free-spin-top-title">
-          <span class="tg-emoji-box" style="width:30px;height:30px;" data-tg-emoji="6217297024493031657"></span>
+          <span class="tg-emoji-box free-spin-top-emoji" data-tg-emoji="6217297024493031657" data-emoji-static="1"></span>
           <span>Free Spin</span>
         </div>
 
+        <div id="freeSpinMixStrip" class="free-spin-mix-strip" aria-label="Prize gifts"></div>
+
         <div class="wheel-stage">
           <div class="wheel-pointer" aria-hidden="true"></div>
-          <div id="spinWheelBoard" class="spin-wheel-board wheel-8 idle-spin">
-            <div class="wheel-seg8" style="--i:0;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="6149867386565566334" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:1;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="5296503542863914083" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:2;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="6149867386565566334" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:3;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="5294433321382604037" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:4;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="6149867386565566334" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:5;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="5294152950212488707" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:6;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="6149867386565566334" data-emoji-static="1"></span></div>
-            <div class="wheel-seg8" style="--i:7;"><span class="tg-emoji-box wheel-seg-emoji" data-tg-emoji="5294352275349727298" data-emoji-static="1"></span></div>
+          <div id="spinWheelBoard" class="spin-wheel-board wheel-multi idle-spin">
             <div class="wheel-center-hub">
-              <span class="tg-emoji-box" style="width:30px;height:30px;" data-tg-emoji="6217297024493031657"></span>
+              <span class="tg-emoji-box free-spin-hub-emoji" data-tg-emoji="6217297024493031657" data-emoji-static="1"></span>
             </div>
           </div>
         </div>
@@ -697,6 +690,6 @@
   </div>
 
   <script src="/static/wallet.js"></script>
-  <script src="/static/app.js?v=15" defer></script>
+  <script src="/static/app.js?v=16" defer></script>
 </body>
 </html>
