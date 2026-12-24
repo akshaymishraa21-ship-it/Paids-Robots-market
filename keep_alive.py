@@ -1140,9 +1140,14 @@ def api_rent_listings():
             fb = _fallback_gift_image(r.get("name") or "", r.get("collection") or "")
             if fb:
                 r["image_url"] = fb
+        base_g = float(r.get("price_per_day_gram") or r.get("price_gram") or 0)
+        fee_g = _calc_rent_service_fee(base_g)
+        r["base_price_per_day_gram"] = round(base_g, 4)
+        r["service_fee_gram"] = fee_g
+        r["display_price_per_day_gram"] = round(base_g + fee_g, 4)
     if q:
         rows = [r for r in rows if q in (r.get("name") or "").lower() or q in (r.get("collection") or "").lower()]
-    return jsonify({"ok": True, "items": rows, "fee_mode": "tiered"})
+    return jsonify({"ok": True, "items": rows, "fee_mode": "tiered", "service_fee_gram": 0.12})
 
 
 @app.route("/api/rent/order", methods=["POST"])
@@ -2892,6 +2897,103 @@ def api_free_spin_claim(win_id: int):
 
 
 _refer_photo_cache = {"file_id": "", "bytes": None, "mime": "image/jpeg"}
+
+
+@app.route("/api/refer/prepare", methods=["POST"])
+def api_refer_prepare():
+    """Creates a native Telegram prepared inline message using the /refer photo so tg.shareMessage() opens the Share Message preview."""
+    user = _get_auth_user()
+    if not user:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    if not BOT_TOKEN:
+        return jsonify({"ok": False, "error": "Bot token not configured"}), 500
+    uid = int(user["id"])
+    uname = (user.get("username") or user.get("first_name") or f"user{uid}").lstrip("@")
+
+    fid = ""
+    gift_name = ""
+    gift_eid = ""
+    try:
+        conn, cursor = get_db()
+        cursor.execute("SELECT value FROM app_settings WHERE key='refer_photo_file_id' LIMIT 1")
+        s_row = cursor.fetchone()
+        if s_row and s_row["value"]:
+            fid = str(s_row["value"]).strip()
+        cursor.execute(
+            "SELECT prize_name, emoji_id FROM free_spin_wins WHERE user_id=? AND prize_type='gift' ORDER BY id DESC LIMIT 1",
+            (uid,),
+        )
+        g_row = cursor.fetchone()
+        if g_row:
+            gift_name = str(g_row["prize_name"] or "")
+            gift_eid = str(g_row["emoji_id"] or "")
+        conn.close()
+    except Exception:
+        pass
+
+    import html as _html
+    clean_u = _html.escape(uname)
+    if gift_name and gift_eid:
+        gift_line = f'I Just won <tg-emoji emoji-id="6154379868185305520">🎁</tg-emoji> Free Collectible <b>{_html.escape(gift_name)}</b> <tg-emoji emoji-id="{gift_eid}">🎁</tg-emoji>\n'
+    else:
+        gift_line = 'Spin now to win <tg-emoji emoji-id="6154379868185305520">🎁</tg-emoji> Free Collectible Gifts!\n'
+
+    caption = (
+        '<tg-emoji emoji-id="6154379868185305520">🎉</tg-emoji> <b>Happy New Year 2027!!</b> <tg-emoji emoji-id="5289831405658878873">✨</tg-emoji>\n\n'
+        f'{gift_line}'
+        f'<tg-emoji emoji-id="6154722232913371823">✨</tg-emoji> Join <b>@{clean_u}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!'
+    )
+    ref_url = f"https://t.me/Paidsgame?startapp=spin_{uid}"
+    kb = {"inline_keyboard": [[{"text": "🎁 Spin Free & Win Gifts", "url": ref_url}]]}
+
+    if fid:
+        result_obj = {
+            "type": "photo",
+            "id": f"refer_{uid}_{int(time.time())}",
+            "photo_file_id": fid,
+            "caption": caption,
+            "parse_mode": "HTML",
+            "reply_markup": kb,
+        }
+    else:
+        result_obj = {
+            "type": "article",
+            "id": f"refer_{uid}_{int(time.time())}",
+            "title": "Share @Paidsgame Free Spin",
+            "description": "Send your personal referral invite button",
+            "input_message_content": {
+                "message_text": caption,
+                "parse_mode": "HTML",
+            },
+            "reply_markup": kb,
+        }
+
+    try:
+        r = _TG_FAST_SESSION.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/savePreparedInlineMessage",
+            json={
+                "user_id": uid,
+                "result": result_obj,
+                "allow_user_chats": True,
+                "allow_bot_chats": False,
+                "allow_group_chats": True,
+                "allow_channel_chats": True,
+            },
+            timeout=5.0,
+        )
+        data = r.json()
+        if data.get("ok") and data.get("result", {}).get("id"):
+            return jsonify({
+                "ok": True,
+                "prepared_message_id": data["result"]["id"],
+                "has_photo": bool(fid),
+            })
+        return jsonify({
+            "ok": False,
+            "error": data.get("description") or "Could not prepare share message",
+        }), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/refer-photo", methods=["GET"])
