@@ -1611,3 +1611,77 @@ body.on-storage .top-bar { display: none !important; }
   margin-bottom: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
+
+
+/* === v19: Larger Fast 40-Gift Dual-Ring Wheel + Rent Day Stepper === */
+.spin-wheel-board.wheel-40 {
+  width: 320px !important;
+  height: 320px !important;
+  border-radius: 50% !important;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(28, 56, 108, 0.90) 0deg 15deg,
+    rgba(16, 32, 64, 0.94) 15deg 30deg
+  ) !important;
+  border: 4px solid rgba(130, 195, 255, 0.85) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 0 28px rgba(92, 184, 255, 0.2) !important;
+}
+.wheel-40-item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.wheel-40-item.is-outer {
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+}
+.wheel-40-item.is-gram {
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  margin-top: -15px;
+  border-radius: 50%;
+  background: rgba(34, 118, 255, 0.6);
+  border: 2px solid #80d0ff;
+  box-shadow: 0 0 12px rgba(100, 190, 255, 0.85);
+  z-index: 3;
+}
+.rent-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.rent-stepper button {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(46, 128, 255, 0.25);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rent-stepper .rent-days-val {
+  min-width: 78px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+}
