@@ -2938,12 +2938,13 @@ def api_refer_prepare():
     else:
         gift_line = 'Spin now to win <tg-emoji emoji-id="6154379868185305520">🎁</tg-emoji> Free Collectible Gifts!\n'
 
+    ref_url = f"https://t.me/Paidsgame?startapp=spin_{uid}"
     caption = (
         '<tg-emoji emoji-id="6154379868185305520">🎉</tg-emoji> <b>Happy New Year 2027!!</b> <tg-emoji emoji-id="5289831405658878873">✨</tg-emoji>\n\n'
         f'{gift_line}'
-        f'<tg-emoji emoji-id="6154722232913371823">✨</tg-emoji> Join <b>@{clean_u}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!'
+        f'<tg-emoji emoji-id="6154722232913371823">✨</tg-emoji> Join <b>@{clean_u}</b> on <b>@Paidsgame</b> — spin the Free Wheel and win Telegram gifts &amp; Gram!\n\n'
+        f'{ref_url}'
     )
-    ref_url = f"https://t.me/Paidsgame?startapp=spin_{uid}"
     kb = {"inline_keyboard": [[{"text": "🎁 Spin Free & Win Gifts", "url": ref_url}]]}
 
     if fid:
@@ -2982,6 +2983,27 @@ def api_refer_prepare():
             timeout=5.0,
         )
         data = r.json()
+        # If Telegram rejects <tg-emoji> for a bot without a Fragment collectible username, retry cleanly with fallback Unicode emojis
+        if not data.get("ok"):
+            plain_cap = re.sub(r"<tg-emoji[^>]*>(.*?)</tg-emoji>", r"\1", caption)
+            retry_obj = dict(result_obj)
+            if retry_obj.get("type") == "photo":
+                retry_obj["caption"] = plain_cap
+            elif "input_message_content" in retry_obj:
+                retry_obj["input_message_content"] = {"message_text": plain_cap, "parse_mode": "HTML"}
+            r2 = _TG_FAST_SESSION.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/savePreparedInlineMessage",
+                json={
+                    "user_id": uid,
+                    "result": retry_obj,
+                    "allow_user_chats": True,
+                    "allow_bot_chats": False,
+                    "allow_group_chats": True,
+                    "allow_channel_chats": True,
+                },
+                timeout=5.0,
+            )
+            data = r2.json()
         if data.get("ok") and data.get("result", {}).get("id"):
             return jsonify({
                 "ok": True,
