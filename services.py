@@ -514,7 +514,24 @@ def _extract_rent_image(row: dict) -> str:
         for pv in reversed(previews):
             if isinstance(pv, dict) and isinstance(pv.get("url"), str) and pv["url"].startswith("http"):
                 return pv["url"]
-    # Fallback: derive Fragment gift CDN preview from slug/name like "PetSnake-31220" or "Pet Snake #31220"
+    # Extra MarketApp / Getgems nested image keys
+    for k in ("image_small", "image_medium", "image_big", "preview_image", "img", "picture", "poster", "media_url"):
+        v = row.get(k)
+        if isinstance(v, str) and v.startswith("http"):
+            return v
+    for parent_k in ("nft_details", "gift_info", "content", "media", "data"):
+        p = row.get(parent_k)
+        if isinstance(p, dict):
+            nested = _extract_rent_image(p)
+            if nested:
+                return nested
+    # Fallback: derive Fragment/Getgems gift CDN preview from slug, name, title, or collection+#number
+    col_part = ""
+    c_raw = row.get("collection")
+    if isinstance(c_raw, dict):
+        col_part = str(c_raw.get("name") or "")
+    elif isinstance(c_raw, str):
+        col_part = c_raw
     name_raw = str(row.get("slug") or row.get("name") or row.get("title") or "")
     m = re.search(r"([A-Za-z][A-Za-z0-9' -]+?)\s*(?:#|-)\s*(\d+)", name_raw)
     if m:
@@ -522,6 +539,11 @@ def _extract_rent_image(row: dict) -> str:
         num = m.group(2)
         if col_slug and num:
             return f"https://nft.fragment.com/gift/{col_slug}-{num}.medium.jpg"
+    num_m = re.search(r"(\d+)", name_raw)
+    if col_part and num_m:
+        col_slug = re.sub(r"[^a-z0-9]", "", col_part.lower())
+        if col_slug and col_slug not in ("paidsgamerent", "marketapprent", "telegramgift", "fragmentgift"):
+            return f"https://nft.fragment.com/gift/{col_slug}-{num_m.group(1)}.medium.jpg"
     return ""
 
 
