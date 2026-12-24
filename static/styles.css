@@ -1871,3 +1871,63 @@ body.on-storage .top-bar { display: none !important; }
   font-size: 12px;
   font-weight: 700;
 }
+
+
+/* === v21: Dead-Center PM Logo Hub, Perfect 1:1 Responsive Wheel, New Year Nav Attention Badge === */
+.spin-wheel-board.wheel-45 {
+  width: min(304px, 84vw) !important;
+  height: min(304px, 84vw) !important;
+  aspect-ratio: 1 / 1 !important;
+  margin: 0 auto !important;
+  flex-shrink: 0 !important;
+}
+.v20-wheel-stage {
+  width: 100% !important;
+  overflow: visible !important;
+}
+.v20-hub {
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  margin: 0 !important;
+  width: 58px !important;
+  height: 58px !important;
+}
+.wheel-hub-pm-svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+  filter: drop-shadow(0 0 8px rgba(92, 184, 255, 0.75));
+}
+.wheel-45-item.is-gram {
+  width: 28px !important;
+  height: 28px !important;
+  margin-left: -14px !important;
+  margin-top: -14px !important;
+  border-radius: 50%;
+  background: rgba(34, 118, 255, 0.58);
+  border: 1.5px solid #80d0ff;
+  box-shadow: 0 0 10px rgba(100, 190, 255, 0.8);
+}
+[data-tab="newyear"] {
+  position: relative;
+}
+.ny-nav-badge {
+  position: absolute;
+  top: -5px;
+  right: 8px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: linear-gradient(90deg, #ff3b6b, #ff9a3c);
+  box-shadow: 0 0 10px rgba(255, 75, 110, 0.85);
+  animation: nyBadgePulse 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes nyBadgePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.14); }
+}
