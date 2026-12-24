@@ -2579,3 +2579,26 @@ def api_free_spin_claim(win_id: int):
     conn.close()
     _log_to_paidhat(f"✅ <b>Free Gift Claim Ready for Review</b>\nUser: @{uname.lstrip('@') or uid}\nGift: <b>Free {w['prize_name']}</b>\nInvites: <b>{inv}/{req} verified</b>")
     return jsonify({"ok": True, "status": "pending_review", "message": f"Claim submitted! @{uname.lstrip('@') or uid}'s Free {w['prize_name']} is waiting for owner approval."})
+
+
+_refer_photo_cache = {"file_id": "", "bytes": None, "mime": "image/jpeg"}
+
+
+@app.route("/api/refer-photo", methods=["GET"])
+def api_refer_photo():
+    fid = (get_setting("refer_photo_file_id", "") or "").strip()
+    if not fid:
+        return ("", 404)
+    if _refer_photo_cache["file_id"] == fid and _refer_photo_cache["bytes"]:
+        resp = Response(_refer_photo_cache["bytes"], mimetype=_refer_photo_cache["mime"])
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+    raw, mime = _download_tg_file(fid)
+    if not raw:
+        return ("", 404)
+    _refer_photo_cache["file_id"] = fid
+    _refer_photo_cache["bytes"] = raw
+    _refer_photo_cache["mime"] = mime or "image/jpeg"
+    resp = Response(raw, mimetype=_refer_photo_cache["mime"])
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
