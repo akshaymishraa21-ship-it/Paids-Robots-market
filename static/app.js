@@ -2729,23 +2729,54 @@
       setTimeout(() => { try { layer.remove(); } catch (_) {} }, 5200);
     }
 
-    async function openInlineShare() {
-      // 1. Preferred: Native Telegram "Share Message" preview modal (savePreparedInlineMessage + tg.shareMessage)
-      if (tg && typeof tg.shareMessage === "function") {
-        try {
-          const r = await api("/api/refer/prepare", { method: "POST" });
+    let _preparedShare = { id: "", ts: 0, promise: null };
+    function warmPreparedShare() {
+      if (!tg || typeof tg.shareMessage !== "function") return null;
+      if (_preparedShare.id && (Date.now() - _preparedShare.ts) < 240000) return Promise.resolve(_preparedShare.id);
+      if (_preparedShare.promise) return _preparedShare.promise;
+      _preparedShare.promise = api("/api/refer/prepare", { method: "POST" })
+        .then((r) => {
           if (r && r.data && r.data.ok && r.data.prepared_message_id) {
-            tg.shareMessage(r.data.prepared_message_id, () => {});
-            return;
+            _preparedShare.id = r.data.prepared_message_id;
+            _preparedShare.ts = Date.now();
+            return _preparedShare.id;
           }
-          if (r && r.data && r.data.error) {
-            showToast("Share preview error: " + r.data.error, "err");
+          return { error: (r && r.data && r.data.error) || "Could not prepare share message" };
+        })
+        .catch(() => ({ error: "Network error preparing share message" }))
+        .finally(() => { _preparedShare.promise = null; });
+      return _preparedShare.promise;
+    }
+
+    async function openInlineShare() {
+      // 1. Preferred: Native Telegram "Share Message" preview modal (matches IMG_6304.jpg)
+      if (tg && typeof tg.shareMessage === "function") {
+        // Use pre-warmed ID synchronously so iPadOS/iOS opens the modal instantly on tap
+        if (_preparedShare.id && (Date.now() - _preparedShare.ts) < 240000) {
+          const id = _preparedShare.id;
+          _preparedShare.id = "";
+          try {
+            tg.shareMessage(id, () => {});
+            setTimeout(() => { warmPreparedShare(); }, 400);
             return;
-          }
-        } catch (err) {
-          showToast("Could not prepare share preview. Try again.", "err");
-          return;
+          } catch (_) {}
         }
+        showToast("Preparing share preview...", 1800);
+        const res = await warmPreparedShare();
+        if (typeof res === "string" && res) {
+          _preparedShare.id = "";
+          try {
+            tg.shareMessage(res, () => {});
+            setTimeout(() => { warmPreparedShare(); }, 400);
+            return;
+          } catch (e) {
+            showToast("Share error: " + (e.message || "blocked"), 3500);
+            return;
+          }
+        }
+        const errMsg = (res && res.error) ? res.error : "Could not prepare share preview";
+        showToast("Share preview error: " + errMsg, 3800);
+        return;
       }
       // 2. Fallback only for older Telegram clients without tg.shareMessage
       if (tg && typeof tg.switchInlineQuery === "function") {
@@ -2842,6 +2873,7 @@
       m.classList.add("open");
       m.querySelectorAll("[data-tg-emoji]").forEach((el) => renderCustomEmoji(el, el.getAttribute("data-tg-emoji")));
       document.getElementById("spinWinShareBtn")?.addEventListener("click", openInlineShare);
+      if (!isDemo) { _preparedShare.id = ""; warmPreparedShare(); }
       if (!isDemo && isGift) loadWonGiftsInventory();
     }
 
@@ -3001,6 +3033,7 @@
           </div>`;
         m.classList.add("open");
         document.getElementById("wonGiftShareNowBtn")?.addEventListener("click", openInlineShare);
+        warmPreparedShare();
         return;
       }
       if (action === "sell") { showToast("Won gift can't sell", 2600); return; }
