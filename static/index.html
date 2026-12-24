@@ -8,7 +8,7 @@
   <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/bodymovin/5.12.2/lottie.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=16" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
 </head>
 <body>
   <canvas id="snowCanvas"></canvas>
@@ -335,11 +335,9 @@
           <span>Free Spin</span>
         </div>
 
-        <div id="freeSpinMixStrip" class="free-spin-mix-strip" aria-label="Prize gifts"></div>
-
         <div class="wheel-stage">
           <div class="wheel-pointer" aria-hidden="true"></div>
-          <div id="spinWheelBoard" class="spin-wheel-board wheel-multi idle-spin">
+          <div id="spinWheelBoard" class="spin-wheel-board wheel-12 idle-spin">
             <div class="wheel-center-hub">
               <span class="tg-emoji-box free-spin-hub-emoji" data-tg-emoji="6217297024493031657" data-emoji-static="1"></span>
             </div>
@@ -611,7 +609,7 @@
       <input type="range" id="spinChanceSlider" min="0.1" max="90" step="0.1" value="1" />
       <p class="small-note" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
         Cost: <strong id="spinCostLabel">0.05</strong>
-        <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="5310175153911541848" style="pointer-events:none;"></span>
+        <span class="tg-emoji-box tg-emoji-sm gram-diamond" data-tg-emoji="6147418185759991436" style="pointer-events:none;"></span>
       </p>
       <button id="spinPlayBtn" class="glass-btn primary full" type="button">Spin to Win</button>
       <button class="glass-btn full" data-close-modal="spinModal" type="button">Cancel</button>
@@ -690,6 +688,6 @@
   </div>
 
   <script src="/static/wallet.js"></script>
-  <script src="/static/app.js?v=16" defer></script>
+  <script src="/static/app.js?v=17" defer></script>
 </body>
 </html>
