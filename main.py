@@ -1115,53 +1115,87 @@ admin_pending_topups = {}
 @dp.message(Command("topup"))
 async def cmd_topup(message: Message):
     if is_admin(message.from_user):
-        parts = message.text.split(maxsplit=1)
+        parts = (message.text or "").split(maxsplit=1)
         target_uid, target_uname = None, None
         if len(parts) > 1:
-            q = parts[1].strip().replace("@", "")
-            conn, cursor = get_db()
-            cursor.execute("SELECT user_id, username FROM user_balances WHERE LOWER(username)=? OR user_id=?", (q.lower(), q if q.isdigit() else 0))
-            row = cursor.fetchone()
-            conn.close()
-            if row:
-                target_uid, target_uname = row[0], row[1]
-            else:
+            q = parts[1].strip().lstrip("@")
+            q_id = int(q) if q.isdigit() else 0
+            conn = None
+            try:
+                conn, cursor = get_db()
+                cursor.execute(
+                    "SELECT user_id, username FROM user_balances WHERE LOWER(username)=? OR user_id=? "
+                    "UNION ALL "
+                    "SELECT user_id, username FROM user_wallets WHERE LOWER(username)=? OR user_id=? "
+                    "UNION ALL "
+                    "SELECT user_id, username FROM active_chat_users WHERE LOWER(username)=? OR user_id=? "
+                    "LIMIT 1",
+                    (q.lower(), q_id, q.lower(), q_id, q.lower(), q_id),
+                )
+                row = cursor.fetchone()
+                if row:
+                    target_uid, target_uname = int(row[0]), str(row[1] or q)
+                else:
+                    target_uname = q
+            except Exception:
                 target_uname = q
+            finally:
+                if conn:
+                    conn.close()
         admin_pending_topups[message.from_user.id] = {"chat_id": message.chat.id, "target_id": target_uid, "target_uname": target_uname}
+        prompt_txt = f"💵 <b>Admin Topup</b> (target: @{html.escape(str(target_uname or message.from_user.username or 'self'))})\nReply with amount (or /cancel):"
         if message.chat.type != "private":
             try:
-                await bot.send_message(message.from_user.id, f"💵 **Admin Topup** (target: @{target_uname or 'self'})\nReply with amount:")
+                await bot.send_message(message.from_user.id, prompt_txt, parse_mode="HTML")
+                return await message.reply("📩 Check your DM to enter the topup amount.")
             except Exception:
                 return await message.reply("⚠️ Start the bot in DM first.")
-        else:
-            return await message.answer(f"💵 **Admin Topup** (target: @{target_uname or 'self'})\nReply with amount:")
+        return await message.answer(prompt_txt, parse_mode="HTML")
     await message.reply("💳 Open the **Paidsgame Mini App** and tap **+** to top up your Gram balance securely!", reply_markup=start_markup(), parse_mode="Markdown")
 
 
 @dp.message(lambda m: m.chat.type == "private" and is_admin(m.from_user) and m.from_user.id in admin_pending_topups)
 async def process_admin_topup_dm(message: Message):
+    raw_txt = (message.text or "").strip()
+    if raw_txt.lower() == "/cancel":
+        admin_pending_topups.pop(message.from_user.id, None)
+        return await message.reply("Topup cancelled.")
+    cleaned = "".join(c for c in raw_txt if c.isdigit() or c == ".")
+    if not cleaned:
+        return await message.reply("⚠️ Send a valid number (e.g. <code>50</code> or <code>10.5</code>).", parse_mode="HTML")
     try:
-        amount = float("".join(filter(lambda c: c.isdigit() or c == ".", message.text.strip())))
+        amount = float(cleaned)
+        if amount <= 0:
+            return await message.reply("⚠️ Amount must be greater than 0.")
     except ValueError:
         return await message.reply("⚠️ Send a valid number.")
     ctx = admin_pending_topups.pop(message.from_user.id)
-    uid = ctx["target_id"] or message.from_user.id
-    uname = ctx["target_uname"] or message.from_user.username or "User"
-    conn, cursor = get_db()
-    cursor.execute(
-        "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
-        "ON CONFLICT(user_id) DO UPDATE SET balance=balance+?",
-        (uid, uname, amount, amount),
-    )
-    conn.commit()
-    cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
-    new_bal = cursor.fetchone()[0]
-    conn.close()
-    msg = f"@{uname} chat game balance increased to ${new_bal:.2f} ✅"
+    uid = int(ctx["target_id"] or message.from_user.id)
+    uname = str(ctx["target_uname"] or message.from_user.username or "User").lstrip("@")
+    conn = None
     try:
-        await bot.send_message(ctx["chat_id"], msg)
-    except Exception:
-        await message.answer(msg)
+        conn, cursor = get_db()
+        cursor.execute(
+            "INSERT INTO user_balances (user_id, username, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, balance=COALESCE(user_balances.balance, 0) + ?",
+            (uid, uname, amount, amount),
+        )
+        conn.commit()
+        cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (uid,))
+        r = cursor.fetchone()
+        new_bal = float(r[0]) if r and r[0] is not None else amount
+    except Exception as e:
+        return await message.reply(f"⚠️ Topup failed: {html.escape(str(e))}", parse_mode="HTML")
+    finally:
+        if conn:
+            conn.close()
+    msg = f"@{uname} chat game balance increased to ${new_bal:.2f} ✅"
+    await message.answer(msg)
+    if ctx["chat_id"] != message.chat.id:
+        try:
+            await bot.send_message(ctx["chat_id"], msg)
+        except Exception:
+            pass
 
 
 # --- WAGER & EMOJI GAMES (PRESERVED) ---
