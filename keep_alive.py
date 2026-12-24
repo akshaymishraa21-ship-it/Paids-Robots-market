@@ -2637,7 +2637,7 @@ def api_free_spin_play():
             candidates = [g for g in FREE_SPIN_GIFTS_45 if f"gift:{g['name']}" != last_prize_key]
             picked = random.choice(candidates or FREE_SPIN_GIFTS_45)
             set_setting("last_spin_prize_key", f"gift:{picked['name']}")
-            expires_at = (now_dt + timedelta(days=30)).isoformat()
+            expires_at = (now_dt + timedelta(hours=5)).isoformat()
             conn, cursor = get_db()
             cursor.execute(
                 "INSERT INTO free_spin_wins (user_id, username, prize_type, prize_name, emoji_id, amount_gram, invites_required, invites_count, status, expires_at, created_at) "
@@ -2697,11 +2697,19 @@ def api_free_spin_my_wins():
         (uid,),
     )
     rows = [dict(r) for r in cursor.fetchall()]
-    conn.close()
+    now_dt = datetime.utcnow()
+    active_rows = []
     for r in rows:
+        exp = _parse_utc_naive(r.get("expires_at"))
+        if r.get("status") == "locked" and exp and exp < now_dt:
+            cursor.execute("UPDATE free_spin_wins SET status='expired' WHERE id=?", (r["id"],))
+            continue
         r["invites_count"] = inv_cnt
         r["invites_required"] = FREE_SPIN_INVITES_REQ
-    return jsonify({"ok": True, "wins": rows, "invites_count": inv_cnt, "invites_required": FREE_SPIN_INVITES_REQ})
+        active_rows.append(r)
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "wins": active_rows, "invites_count": inv_cnt, "invites_required": FREE_SPIN_INVITES_REQ})
 
 
 @app.route("/api/free-spin/<int:win_id>/claim", methods=["POST"])
@@ -2718,6 +2726,12 @@ def api_free_spin_claim(win_id: int):
     if not w:
         conn.close()
         return jsonify({"ok": False, "error": "Gift not found"}), 404
+    exp = _parse_utc_naive(w["expires_at"])
+    if w["status"] == "locked" and exp and exp < datetime.utcnow():
+        cursor.execute("UPDATE free_spin_wins SET status='expired' WHERE id=?", (win_id,))
+        conn.commit()
+        conn.close()
+        return jsonify({"ok": False, "error": "5-hour invite window expired"}), 400
     if inv < FREE_SPIN_INVITES_REQ:
         conn.close()
         return jsonify({
