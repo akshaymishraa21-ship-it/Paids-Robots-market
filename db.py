@@ -137,7 +137,7 @@ def _get_pg_pool():
         with _pg_pool_lock:
             if _pg_pool is None:
                 import os as _os
-                max_c = max(2, min(12, int(_os.getenv("PG_POOL_MAX", "8") or "8")))
+                max_c = max(4, min(20, int(_os.getenv("PG_POOL_MAX", "12") or "12")))
                 _pg_pool = psycopg2.pool.ThreadedConnectionPool(
                     minconn=1,
                     maxconn=max_c,
@@ -167,6 +167,12 @@ class _PGConnWrapper:
     def rollback(self):
         try:
             self._conn.rollback()
+        except Exception:
+            pass
+
+    def __del__(self):
+        try:
+            self.close()
         except Exception:
             pass
 
@@ -215,6 +221,12 @@ def get_db():
                 return conn, conn.cursor()
             except Exception as err:
                 last_err = err
+                if attempt == 2:
+                    try:
+                        import gc as _gc
+                        _gc.collect()
+                    except Exception:
+                        pass
                 _time.sleep(0.15 * (attempt + 1))
         raise last_err
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30.0)
