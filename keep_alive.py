@@ -4,6 +4,7 @@ import json
 import os
 import random
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
 from threading import Thread
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -1972,24 +1973,7 @@ def api_participate_giveaway(gw_id: int):
         return jsonify({"ok": False, "error": "Giveaway is not active"}), 400
 
     targets = json.loads(gw["target_chats"] or "[]")
-    checks = []
-    all_joined = True
-    for chat in targets:
-        joined = False
-        if BOT_TOKEN:
-            try:
-                mem = requests.get(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
-                    params={"chat_id": chat, "user_id": uid},
-                    timeout=4,
-                ).json()
-                st = mem.get("result", {}).get("status", "")
-                joined = st in ("member", "administrator", "creator", "restricted")
-            except Exception:
-                joined = False
-        if not joined:
-            all_joined = False
-        checks.append({"chat": chat, "joined": joined})
+    all_joined, checks = _check_channels_parallel(uid, targets)
 
     if not all_joined:
         conn.close()
@@ -2046,24 +2030,7 @@ def api_check_giveaway(gw_id: int):
     if not gw or gw["status"] != "active":
         return jsonify({"ok": False, "error": "Giveaway is not active", "checks": []}), 400
     targets = json.loads(gw["target_chats"] or "[]")
-    checks = []
-    all_joined = True
-    for chat in targets:
-        joined = False
-        if BOT_TOKEN:
-            try:
-                mem = requests.get(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
-                    params={"chat_id": chat, "user_id": uid},
-                    timeout=4,
-                ).json()
-                st = mem.get("result", {}).get("status", "")
-                joined = st in ("member", "administrator", "creator", "restricted")
-            except Exception:
-                joined = False
-        if not joined:
-            all_joined = False
-        checks.append({"chat": chat, "joined": joined})
+    all_joined, checks = _check_channels_parallel(uid, targets)
     return jsonify({"ok": True, "all_joined": all_joined, "checks": checks})
 
 
@@ -2226,6 +2193,32 @@ def api_newyear_post():
     })
 
 
+
+def _check_single_channel_member(chat: str, uid: int) -> dict:
+    joined = False
+    if BOT_TOKEN:
+        try:
+            r = requests.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
+                params={"chat_id": chat, "user_id": uid},
+                timeout=2.2,
+            ).json()
+            st = (r.get("result") or {}).get("status", "")
+            joined = st in ("member", "administrator", "creator", "restricted")
+        except Exception:
+            joined = False
+    return {"chat": chat, "joined": joined}
+
+
+def _check_channels_parallel(uid: int, channels):
+    if not channels:
+        return True, []
+    workers = min(len(channels), 7)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        checks = list(ex.map(lambda c: _check_single_channel_member(c, uid), channels))
+    return all(ck["joined"] for ck in checks), checks
+
+
 def run():
     app.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False)
 
@@ -2377,33 +2370,16 @@ def api_owner_resolve_request(req_id: int):
 # === Free Spin (New Year Tab — Transparent Normal Gift Promo Game) ===
 FREE_SPIN_CHANNELS = ["@Itspaids", "@Joiwi", "@Paidhat"]
 FREE_SPIN_GIFTS = [
-    {"type": "gift", "name": "Rose", "emoji_id": "5294227158657427099", "label": "Free Rose"},
-    {"type": "gift", "name": "Heart", "emoji_id": "5294313740903148551", "label": "Free Heart"},
-    {"type": "gift", "name": "Teddy", "emoji_id": "5294230409947668687", "label": "Free Teddy"},
+    {"type": "gift", "name": "Teddy", "emoji_id": "5294227158657427099", "label": "Free Teddy"},
+    {"type": "gift", "name": "Heart", "emoji_id": "5294230409947668687", "label": "Free Heart"},
+    {"type": "gift", "name": "Rose", "emoji_id": "5294313740903148551", "label": "Free Rose"},
+    {"type": "gift", "name": "Christmas Tree", "emoji_id": "5346086380495738936", "label": "Free Christmas Tree"},
 ]
 FREE_SPIN_GRAM_EMOJI = "6149867386565566334"
 
 
 def _check_user_channels(uid: int, channels):
-    checks = []
-    all_ok = True
-    for ch in channels:
-        joined = False
-        if BOT_TOKEN:
-            try:
-                r = requests.get(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember",
-                    params={"chat_id": ch, "user_id": uid},
-                    timeout=3.5,
-                ).json()
-                st = (r.get("result") or {}).get("status", "")
-                joined = st in ("member", "administrator", "creator", "restricted")
-            except Exception:
-                joined = False
-        if not joined:
-            all_ok = False
-        checks.append({"chat": ch, "joined": joined})
-    return all_ok, checks
+    return _check_channels_parallel(uid, channels)
 
 
 @app.route("/api/free-spin/check", methods=["GET"])
