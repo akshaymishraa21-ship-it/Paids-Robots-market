@@ -1245,19 +1245,24 @@
   function renderScrollCard(item, sourceType) {
     const safeId = String(item.external_id || item.id || Math.random()).replace(/[^a-zA-Z0-9_-]/g, "");
     const title = item.name || item.title || "NFT Gift";
-    const img = item.image_url || item.preview_image || item.image || "";
-    const price = Number(
+    const rawImg = String(item.image_url || item.preview_image || item.image || "").trim();
+    const img = /^https?:\/\//i.test(rawImg) ? rawImg : "";
+    const calcTierFee = (b) => (b <= 0.15 ? 0.12 : b <= 0.35 ? 0.20 : b <= 0.75 ? 0.30 : Math.max(0.30, Number((b * 0.40).toFixed(2))));
+    const basePrice = Number(
       sourceType === "rent"
-        ? (item.price_per_day_gram || item.price_gram || 0)
+        ? (item.base_price_per_day_gram || item.price_per_day_gram || item.price_gram || 0)
         : (item.price_gram || item.listing_price_gram || 0)
     );
+    const price = sourceType === "rent"
+      ? Number(item.display_price_per_day_gram || (basePrice + calcTierFee(basePrice)))
+      : basePrice;
     const url = item.source_url || item.gift_url || item.url || "https://fragment.com/gifts";
     const actionLabel = sourceType === "rent" ? "Rent" : "Buy";
     const payload = JSON.stringify({
       source: sourceType,
       id: item.external_id || item.id || safeId,
       title,
-      price_gram: price,
+      price_gram: basePrice,
       url,
       image: img,
       days: Number(item.min_days || 1),
@@ -1265,7 +1270,13 @@
       max_days: Number(item.max_days || 30),
     }).replace(/"/g, "&quot;");
     const slugMatch = String(title || "").match(/([A-Za-z][A-Za-z0-9' -]+?)\s*(?:#|-)\s*(\d+)/);
-    const cdnFallback = slugMatch ? `https://nft.fragment.com/gift/${slugMatch[1].toLowerCase().replace(/[^a-z0-9]/g, "")}-${slugMatch[2]}.medium.jpg` : "";
+    const colSlug = String(item.collection || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const numMatch = String(title || "").match(/(\d+)/);
+    const cdnFallback = slugMatch
+      ? `https://nft.fragment.com/gift/${slugMatch[1].toLowerCase().replace(/[^a-z0-9]/g, "")}-${slugMatch[2]}.medium.jpg`
+      : (colSlug && numMatch && !["paidsgamerent","marketapprent","telegramgift","fragmentgift"].includes(colSlug)
+          ? `https://nft.fragment.com/gift/${colSlug}-${numMatch[1]}.medium.jpg`
+          : "");
     const bestImg = img || cdnFallback;
     const imgHtml = bestImg
       ? `<img src="${bestImg}" alt="${title}" loading="lazy" onerror="if(this.dataset.fb!=='1'&&'${cdnFallback}'){this.dataset.fb='1';this.src='${cdnFallback}';}else{this.style.display='none';this.nextElementSibling.style.display='flex';}" /><div style="display:none;width:100%;aspect-ratio:1/1;border-radius:12px;background:rgba(255,255,255,0.06);align-items:center;justify-content:center;font-size:32px;">🎁</div>`
@@ -1306,7 +1317,7 @@
     if (rentEl) {
       const list = rentCache.filter((it) => matchesFilter(it, activeFilter));
       rentEl.innerHTML = list.length
-        ? list.slice(0, 30).map((it) => renderScrollCard(it, "rent")).join("")
+        ? list.slice(0, 200).map((it) => renderScrollCard(it, "rent")).join("")
         : `<div class="small-note" style="padding:10px;">No rental NFTs available right now.</div>`;
       hydrateEmojisInside(rentEl);
     }
@@ -2718,13 +2729,25 @@
       setTimeout(() => { try { layer.remove(); } catch (_) {} }, 5200);
     }
 
-    function openInlineShare() {
+    async function openInlineShare() {
+      // 1. Preferred: Native Telegram "Share Message" preview modal via savePreparedInlineMessage + tg.shareMessage()
+      if (tg && typeof tg.shareMessage === "function") {
+        try {
+          const r = await api("/api/refer/prepare", { method: "POST" });
+          if (r && r.data && r.data.ok && r.data.prepared_message_id) {
+            tg.shareMessage(r.data.prepared_message_id, () => {});
+            return;
+          }
+        } catch (_) {}
+      }
+      // 2. Fallback: inline query picker
       if (tg && typeof tg.switchInlineQuery === "function") {
         try {
           tg.switchInlineQuery("refer", ["users", "groups", "channels"]);
           return;
         } catch (_) {}
       }
+      // 3. Final fallback: direct share link
       const uid = (state.me && state.me.id) || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "";
       const refLink = uid ? `https://t.me/Paidsgame?startapp=spin_${uid}` : "https://t.me/Paidsgame";
       const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("Happy New Year 2027!! Spin Free on @Paidsgame and win Telegram gifts!")}`;
