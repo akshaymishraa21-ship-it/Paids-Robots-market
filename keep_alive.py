@@ -1,10 +1,11 @@
+import threading
 import base64
 import html
 import json
 import os
 import random
 from datetime import datetime, timedelta
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Thread
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -591,40 +592,134 @@ def api_convert_rain_stars():
     return jsonify({"ok": True, "converted_stars": real_stars, "gram_gain": gram_gain, "gram_balance": round(new_bal, 4)})
 
 
+# Fast in-memory cache & keep-alive HTTP session for /api/validate-user
+_USER_CHECK_CACHE = {}
+_USER_CHECK_CACHE_LOCK = threading.Lock()
+_USER_CHECK_TTL_VALID = 180.0
+_USER_CHECK_TTL_INVALID = 45.0
+_TG_FAST_SESSION = requests.Session()
+
+
+def _check_tme_public_user(username: str):
+    """Fast fallback check via t.me/<username> to verify real public user profiles."""
+    try:
+        r = _TG_FAST_SESSION.get(
+            f"https://t.me/{username}",
+            timeout=2.2,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        if r.status_code != 200:
+            return None
+        html = r.text
+        if 'tgme_page_title' not in html:
+            return {"valid": False, "error": "User not found or is a group/channel/bot."}
+        extra_m = re.search(r'class="tgme_page_extra"[^>]*>(.*?)</div', html, re.S)
+        extra_txt = (extra_m.group(1) if extra_m else "").lower()
+        # Channels/groups show subscriber or member counts; bots end in bot or say "bot"
+        if any(k in extra_txt for k in ("subscriber", "member", "online")):
+            return {"valid": False, "error": "That's a channel or group, not a user profile."}
+        if 'tgme_action_button_new' in html and ('Send Message' in html or f'tg://resolve?domain={username}' in html):
+            return {"valid": True, "username": f"@{username}"}
+        return {"valid": True, "username": f"@{username}"}
+    except Exception:
+        return None
+
+
+def _check_bot_api_getchat(username: str):
+    if not BOT_TOKEN:
+        return None
+    try:
+        r = _TG_FAST_SESSION.get(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/getChat",
+            params={"chat_id": f"@{username}"},
+            timeout=2.2,
+        )
+        data = r.json()
+        if data.get("ok"):
+            ctype = data["result"].get("type", "")
+            if ctype != "private":
+                return {"valid": False, "error": f"That's a {ctype}, not a user profile."}
+            real_u = data["result"].get("username") or username
+            return {"valid": True, "username": f"@{real_u}"}
+        return None
+    except Exception:
+        return None
+
+
+def _cache_user_check(key: str, payload: dict):
+    ttl = _USER_CHECK_TTL_VALID if payload.get("valid") else _USER_CHECK_TTL_INVALID
+    with _USER_CHECK_CACHE_LOCK:
+        if len(_USER_CHECK_CACHE) > 2000:
+            now = time.time()
+            expired = [k for k, (exp, _) in _USER_CHECK_CACHE.items() if exp <= now]
+            for k in expired[:500]:
+                _USER_CHECK_CACHE.pop(k, None)
+            if len(_USER_CHECK_CACHE) > 2000:
+                _USER_CHECK_CACHE.clear()
+        _USER_CHECK_CACHE[key] = (time.time() + ttl, payload)
+
+
 @app.route("/api/validate-user", methods=["GET"])
 def api_validate_user():
-    """Validates that a @username is a real Telegram user profile (blocks groups, channels, bots)."""
+    """Fast validation that a @username is a real Telegram user profile (blocks groups, channels, bots)."""
     raw = (request.args.get("username") or "").strip().lstrip("@")
-    if not raw or len(raw) < 3:
+    if not raw or len(raw) < 3 or not re.match(r"^[A-Za-z0-9_]{3,32}$", raw):
         return jsonify({"ok": True, "valid": False, "error": "Enter a valid @username"})
-    if raw.lower().endswith("bot"):
+    key = raw.lower()
+    if key.endswith("bot"):
         return jsonify({"ok": True, "valid": False, "error": "Bots are not allowed. Enter a user profile."})
-    # Check local DB first for known real users
-    conn, cursor = get_db()
-    cursor.execute("SELECT user_id, username FROM user_wallets WHERE LOWER(username)=? LIMIT 1", (raw.lower(),))
-    w_row = cursor.fetchone()
-    if not w_row:
-        cursor.execute("SELECT user_id, username FROM active_chat_users WHERE LOWER(username)=? LIMIT 1", (raw.lower(),))
+
+    # 1. Instant in-memory cache hit (<1ms)
+    now = time.time()
+    with _USER_CHECK_CACHE_LOCK:
+        cached = _USER_CHECK_CACHE.get(key)
+        if cached and cached[0] > now:
+            return jsonify({"ok": True, **cached[1]})
+
+    # 2. Single combined DB round-trip for known real users
+    conn = None
+    w_row = None
+    try:
+        conn, cursor = get_db()
+        cursor.execute(
+            "SELECT username FROM user_wallets WHERE LOWER(username)=? "
+            "UNION ALL "
+            "SELECT username FROM active_chat_users WHERE LOWER(username)=? "
+            "LIMIT 1",
+            (key, key),
+        )
         w_row = cursor.fetchone()
-    conn.close()
+    except Exception:
+        pass
+    finally:
+        if conn:
+            conn.close()
     if w_row:
-        return jsonify({"ok": True, "valid": True, "username": f"@{w_row['username']}"})
-    if BOT_TOKEN:
-        try:
-            r = requests.get(
-                f"https://api.telegram.org/bot{BOT_TOKEN}/getChat",
-                params={"chat_id": f"@{raw}"},
-                timeout=4,
-            )
-            data = r.json()
-            if data.get("ok"):
-                ctype = data["result"].get("type", "")
-                if ctype != "private":
-                    return jsonify({"ok": True, "valid": False, "error": f"That's a {ctype}, not a user profile."})
-                return jsonify({"ok": True, "valid": True, "username": f"@{raw}"})
-        except Exception:
-            pass
-    return jsonify({"ok": True, "valid": False, "error": "User not found or is a group/channel/bot."})
+        res = {"valid": True, "username": f"@{w_row['username']}"}
+        _cache_user_check(key, res)
+        return jsonify({"ok": True, **res})
+
+    # 3. Parallel Telegram Bot API getChat + fast t.me/<username> check
+    best_result = None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futs = [pool.submit(_check_bot_api_getchat, raw), pool.submit(_check_tme_public_user, raw)]
+        for fut in as_completed(futs):
+            ans = fut.result()
+            if ans is not None:
+                # Immediately trust definitive Bot API or valid/blocked result
+                if ans.get("valid") is True:
+                    best_result = ans
+                    break
+                if best_result is None:
+                    best_result = ans
+
+    if best_result is not None:
+        _cache_user_check(key, best_result)
+        return jsonify({"ok": True, **best_result})
+
+    res = {"valid": False, "error": "User not found or is a group/channel/bot."}
+    _cache_user_check(key, res)
+    return jsonify({"ok": True, **res})
 
 
 @app.route("/api/validate-chat", methods=["GET"])
@@ -1005,6 +1100,33 @@ def api_spin_play():
         })
 
 
+def _calc_rent_service_fee(base_gram: float) -> float:
+    b = max(0.0, float(base_gram or 0))
+    if b <= 0.15:
+        return 0.12
+    if b <= 0.35:
+        return 0.20
+    if b <= 0.75:
+        return 0.30
+    return round(max(0.30, b * 0.40), 2)
+
+
+def _fallback_gift_image(name: str, collection: str = "") -> str:
+    import re as _re
+    s = str(name or "")
+    m = _re.search(r"([A-Za-z][A-Za-z0-9' -]+?)\s*(?:#|-)\s*(\d+)", s)
+    if m:
+        slug = _re.sub(r"[^a-z0-9]", "", m.group(1).lower())
+        if slug:
+            return f"https://nft.fragment.com/gift/{slug}-{m.group(2)}.medium.jpg"
+    nm = _re.search(r"(\d+)", s)
+    if collection and nm:
+        slug = _re.sub(r"[^a-z0-9]", "", str(collection).lower())
+        if slug and slug not in ("paidsgamerent", "marketapprent", "telegramgift", "fragmentgift"):
+            return f"https://nft.fragment.com/gift/{slug}-{nm.group(1)}.medium.jpg"
+    return ""
+
+
 @app.route("/api/rent", methods=["GET"])
 @app.route("/api/rent/listings", methods=["GET"])
 def api_rent_listings():
@@ -1013,9 +1135,14 @@ def api_rent_listings():
     cursor.execute("SELECT * FROM rent_nfts WHERE available=1 ORDER BY updated_at DESC LIMIT 1000")
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
+    for r in rows:
+        if not (r.get("image_url") or "").startswith("http"):
+            fb = _fallback_gift_image(r.get("name") or "", r.get("collection") or "")
+            if fb:
+                r["image_url"] = fb
     if q:
         rows = [r for r in rows if q in (r.get("name") or "").lower() or q in (r.get("collection") or "").lower()]
-    return jsonify({"ok": True, "items": rows, "service_fee_gram": round(float(os.getenv("RENT_SERVICE_FEE_GRAM", "0.12") or 0.12), 4)})
+    return jsonify({"ok": True, "items": rows, "fee_mode": "tiered"})
 
 
 @app.route("/api/rent/order", methods=["POST"])
@@ -1040,8 +1167,8 @@ def api_rent_order():
     if days < int(item["min_days"] or 1) or days > int(item["max_days"] or 90):
         return jsonify({"ok": False, "error": f"Choose {item['min_days']} to {item['max_days']} days"}), 400
     ppd_gram = float(item["price_per_day_gram"] or 0)
-    service_fee_gram = round(float(os.getenv("RENT_SERVICE_FEE_GRAM", "0.12") or 0.12), 4)
     base_gram = round(ppd_gram * days, 4)
+    service_fee_gram = _calc_rent_service_fee(base_gram)
     total_gram = round(base_gram + service_fee_gram, 4)
     ok, new_bal = atomic_adjust_gram_balance(uid, uname, -total_gram)
     if not ok:
