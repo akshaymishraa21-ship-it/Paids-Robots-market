@@ -525,7 +525,7 @@ def _extract_rent_image(row: dict) -> str:
     return ""
 
 
-def sync_marketapp_rent_cache(limit: int = 500) -> dict:
+def sync_marketapp_rent_cache(limit: int = 2000) -> dict:
     """Fetches paginated live rentable gifts from MarketApp GET /v1/rent/gifts/ with raw Authorization header."""
     import os
     from datetime import datetime
@@ -548,7 +548,7 @@ def sync_marketapp_rent_cache(limit: int = 500) -> dict:
     offset_val = 0
 
     try:
-        for page in range(20):  # up to ~400-1000+ rentals depending on page size
+        for page in range(40):  # up to ~2000 rentals depending on page size
             if len(items) >= limit:
                 break
             params = {}
