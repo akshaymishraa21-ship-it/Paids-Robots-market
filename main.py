@@ -2085,8 +2085,8 @@ def _ensure_xmas_table():
             "updated_at TEXT)"
         )
         conn.commit()
-    except Exception:
-        pass
+    except Exception as _e:
+        print(f"[xmas db] ensure_table error: {_e}", flush=True)
     finally:
         if conn:
             conn.close()
@@ -2104,8 +2104,9 @@ def _save_xmas_winner(round_num: int, game_name: str, uid: int, uname: str, scor
             (int(round_num), str(game_name), int(uid), str(uname), str(score_text), datetime.utcnow().isoformat()),
         )
         conn.commit()
-    except Exception:
-        pass
+        print(f"[xmas db] saved winner R{round_num}: @{uname} ({score_text})", flush=True)
+    except Exception as _e:
+        print(f"[xmas db] save_winner R{round_num} error: {_e}", flush=True)
     finally:
         if conn:
             conn.close()
@@ -2119,8 +2120,8 @@ def _load_xmas_winners() -> dict:
         cur.execute("SELECT round_num, game_name, user_id, username, score_text FROM christmas_event_winners ORDER BY round_num ASC")
         for r in cur.fetchall():
             out[int(r[0])] = (str(r[1]), int(r[2]), str(r[3]), str(r[4]))
-    except Exception:
-        pass
+    except Exception as _e:
+        print(f"[xmas db] load_winners error: {_e}", flush=True)
     finally:
         if conn:
             conn.close()
@@ -2289,14 +2290,15 @@ async def _maybe_update_xmas_round_count(rnum: int):
     except Exception as _e:
         print(f"[xmas] round count edit skip: {_e}", flush=True)
 
-async def _run_christmas_event():
+async def _run_christmas_event(start_round: int = 1, countdown_sec: int = 120):
     st = XMAS_EVENT_STATE
     cid = st["paidhat_chat_id"] or XMAS_CHANNEL
     _ensure_xmas_table()
 
     # 1. 2-minute live countdown (wall-clock, 15s edit interval) — auto-pinned!
     st["phase"] = "countdown"
-    total_sec = 120
+    total_sec = max(10, int(countdown_sec))
+    init_mm, init_ss = divmod(total_sec, 60)
     import time as _t
     end_ts = _t.time() + total_sec
     join_kb = _xmas_join_kb()
@@ -2307,7 +2309,7 @@ async def _run_christmas_event():
     try:
         cd_msg = await bot.send_message(
             cid,
-            _xmas_cd_text(2, 0, len(st["joined_all"])),
+            _xmas_cd_text(init_mm, init_ss, len(st["joined_all"])),
             reply_markup=join_kb,
             parse_mode="HTML",
         )
@@ -2377,6 +2379,8 @@ async def _run_christmas_event():
 
     # 2. Run 14 rounds (each round photo kept from /santa + English & Russian + auto-pinned!)
     for rnum, rtype, rname, remoji, rdesc in XMAS_ROUNDS:
+        if rnum < int(start_round):
+            continue
         if not st["active"]:
             return
         ru_name, ru_desc = XMAS_ROUND_RU.get(rnum, (rname, rdesc))
@@ -2658,6 +2662,98 @@ async def cmd_stop_christmas(message: Message):
     if t and not t.done():
         t.cancel()
     await message.reply("🛑 Christmas event stopped.")
+
+
+@dp.message(Command("break"))
+async def cmd_xmas_break(message: Message):
+    if not is_admin(message.from_user):
+        return
+    st = XMAS_EVENT_STATE
+    cur_r = int(st.get("round_num") or 0)
+    next_r = cur_r + 1 if cur_r >= 1 else 11
+    if next_r > 14:
+        next_r = 14
+    st["paused_next_round"] = next_r
+    st["active"] = False
+    st["phase"] = "break"
+    t = st.get("task")
+    if t and not t.done():
+        t.cancel()
+    cid = st.get("paidhat_chat_id") or XMAS_CHANNEL
+    try:
+        bm = await bot.send_message(
+            cid,
+            f"{_xmas_header_bar(0)} <b>BREAK TIME!</b> {_xmas_header_bar(8)}\n"
+            f"The Christmas event is on a short break. Next round will start within a few minutes — stay in <b>@Paidhat</b>!\n\n"
+            f"🇷🇺 <b>ПЕРЕРЫВ!</b>\n"
+            f"Рождественский ивент на коротком перерыве. Следующий раунд начнётся через несколько минут — оставайтесь в <b>@Paidhat</b>!",
+            parse_mode="HTML",
+        )
+        await _pin_xmas_msg(cid, bm.message_id)
+    except Exception as _e:
+        print(f"[xmas] break msg error: {_e}", flush=True)
+    await message.reply(
+        f"⏸ <b>Break started!</b> Past winners stay saved.\n"
+        f"Send <code>/breakfinish</code> (or <code>/breakfinish 11</code>) to start a <b>1-minute timer</b> and launch Round <b>{next_r}</b>!",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("breakfinish"))
+async def cmd_xmas_breakfinish(message: Message):
+    if not is_admin(message.from_user):
+        return
+    st = XMAS_EVENT_STATE
+    if st.get("active"):
+        return await message.reply("Christmas event is already running! Use /break or /stopchristmas first.")
+    parts = (message.text or "").strip().split()
+    start_r = 11
+    if len(parts) > 1 and parts[1].isdigit():
+        start_r = max(1, min(14, int(parts[1])))
+    elif st.get("paused_next_round"):
+        start_r = max(1, min(14, int(st["paused_next_round"])))
+    _ensure_xmas_table()
+    # Keep existing saved winners from Supabase / memory!
+    st["winners"] = _load_xmas_winners()
+    try:
+        chat_obj = await bot.get_chat(XMAS_CHANNEL)
+        st["paidhat_chat_id"] = chat_obj.id
+    except Exception:
+        st["paidhat_chat_id"] = XMAS_CHANNEL
+    st["origin_chat_id"] = message.chat.id
+    st["active"] = True
+    st["task"] = asyncio.create_task(_run_christmas_event(start_round=start_r, countdown_sec=60))
+    await message.reply(
+        f"▶️ <b>Break finished!</b> Starting <b>1-minute timer</b> in {XMAS_CHANNEL}, then launching <b>Round {start_r}/14</b>!\n"
+        f"🏆 Kept <b>{len(st['winners'])}</b> saved past winner(s).",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("setwinner"))
+async def cmd_xmas_setwinner(message: Message):
+    if not is_admin(message.from_user):
+        return
+    # Usage: /setwinner <round_num> <@username> [score_text]
+    parts = (message.text or "").strip().split(maxsplit=3)
+    if len(parts) < 3 or not parts[1].isdigit():
+        return await message.reply(
+            "Usage: <code>/setwinner 1 @username score 6</code>\n"
+            "Saves a past winner into Supabase so <code>/winner</code> shows Rounds 1–14 together!",
+            parse_mode="HTML",
+        )
+    rn = int(parts[1])
+    if rn < 1 or rn > 14:
+        return await message.reply("Round number must be between 1 and 14.")
+    uname = parts[2].lstrip("@").strip()
+    score_text = parts[3].strip() if len(parts) > 3 else "saved winner"
+    gname = XMAS_ROUNDS[rn - 1][2]
+    _ensure_xmas_table()
+    _save_xmas_winner(rn, gname, 0, uname, score_text)
+    await message.reply(
+        f"✅ Saved <b>Round {rn} ({html.escape(gname)})</b> winner: <b>@{html.escape(uname)}</b> — {html.escape(score_text)}",
+        parse_mode="HTML",
+    )
 
 
 @dp.message(Command("winner"))
