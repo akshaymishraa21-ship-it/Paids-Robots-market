@@ -1661,6 +1661,19 @@ async def handle_start(message: Message):
             except Exception:
                 pass
 
+    if len(args) > 1 and args[1] == "xmas_join":
+        u = message.from_user
+        uname = u.username or u.first_name or f"user_{u.id}"
+        if _is_xmas_host(u.id, uname):
+            return await message.reply("Host @disturbor cannot participate in this event.")
+        if not XMAS_EVENT_STATE.get("active"):
+            return await message.reply("No Christmas event is active right now.")
+        if not await _is_in_paidhat(u.id):
+            kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📢 Join @Paidhat", url="https://t.me/Paidhat")]])
+            return await message.reply("Join @Paidhat first, then tap again to take part!", reply_markup=kb)
+        XMAS_EVENT_STATE["joined_all"][u.id] = uname
+        return await message.reply(f"✅ You're in the Christmas Event! Total joined: <b>{len(XMAS_EVENT_STATE['joined_all'])}</b>\nGo back to <b>@Paidhat</b> — event starts soon!", parse_mode="HTML")
+
     if len(args) > 1 and args[1] == "claim":
         conn, cursor = get_db()
         cursor.execute("SELECT balance FROM user_balances WHERE user_id=?", (message.from_user.id,))
@@ -2075,13 +2088,14 @@ async def _run_christmas_event():
     cid = st["paidhat_chat_id"] or XMAS_CHANNEL
     _ensure_xmas_table()
 
-    # 1. 10-minute live countdown (wall-clock, 30s safe edit interval so it never freezes on FloodWait)
+    # 1. 2-minute live countdown (wall-clock, 30s safe edit interval so it never freezes on FloodWait)
     st["phase"] = "countdown"
-    total_sec = 600
+    total_sec = 120
     import time as _t
     end_ts = _t.time() + total_sec
     join_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎄 Join Event", callback_data="xmas_join_event")],
+        [InlineKeyboardButton(text="🎄 Join Event (Fast)", callback_data="xmas_join_event")],
+        [InlineKeyboardButton(text="🤖 Open Bot & Join", url="https://t.me/Paidsgame?start=xmas_join")],
         [InlineKeyboardButton(text="📢 Join @Paidhat First", url="https://t.me/Paidhat")],
     ])
     st["cd_msg_id"] = None
@@ -2092,7 +2106,7 @@ async def _run_christmas_event():
             cid,
             f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
             f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
-            f"{_xmas_e(6,'⏳')} Starting in: <b>10:00</b>\n"
+            f"{_xmas_e(6,'⏳')} Starting in: <b>02:00</b>\n"
             f"{_xmas_e(7,'👥')} Joined: <b>{len(st['joined_all'])}</b>\n\n"
             f"Tap <b>Join Event</b> below — you must be in <b>@Paidhat</b> to play!",
             reply_markup=join_kb,
@@ -2109,7 +2123,7 @@ async def _run_christmas_event():
         rem = int(end_ts - _t.time())
         if rem <= 0:
             break
-        await asyncio.sleep(min(30, rem))
+        await asyncio.sleep(min(15, rem))
         if not st["active"]:
             return
         rem = max(0, int(end_ts - _t.time()))
@@ -2396,7 +2410,7 @@ async def cmd_christmas(message: Message):
     st["task"] = asyncio.create_task(_run_christmas_event())
     await message.reply(
         f"{_xmas_header_bar(0)} <b>Christmas 14-Round Event Started in {XMAS_CHANNEL}!</b>\n"
-        f"⏳ 10-minute live countdown posted (~40 min total). Pre-loaded <b>{len(st['joined_all'])}</b> verified members.",
+        f"⏳ 2-minute live countdown posted. Pre-loaded <b>{len(st['joined_all'])}</b> verified members.",
         parse_mode="HTML",
     )
 
