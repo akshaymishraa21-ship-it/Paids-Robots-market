@@ -2075,51 +2075,80 @@ async def _run_christmas_event():
     cid = st["paidhat_chat_id"] or XMAS_CHANNEL
     _ensure_xmas_table()
 
-    # 1. 10-minute live countdown
+    # 1. 10-minute live countdown (wall-clock, 30s safe edit interval so it never freezes on FloodWait)
     st["phase"] = "countdown"
     total_sec = 600
-    join_kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🎄 I'm In! (Verify @Paidhat)", callback_data="xmas_join_event")
-    ]])
+    import time as _t
+    end_ts = _t.time() + total_sec
+    join_kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎄 Join Event", callback_data="xmas_join_event")],
+        [InlineKeyboardButton(text="📢 Join @Paidhat First", url="https://t.me/Paidhat")],
+    ])
+    st["cd_msg_id"] = None
+    st["cd_last_edit"] = 0.0
+    st["cd_end_ts"] = end_ts
     try:
         cd_msg = await bot.send_message(
             cid,
             f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
             f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
             f"{_xmas_e(6,'⏳')} Starting in: <b>10:00</b>\n"
-            f"{_xmas_e(7,'👥')} Joined: <b>0</b>\n\n"
-            f"Tap below to verify you're in <b>@Paidhat</b>!",
+            f"{_xmas_e(7,'👥')} Joined: <b>{len(st['joined_all'])}</b>\n\n"
+            f"Tap <b>Join Event</b> below — you must be in <b>@Paidhat</b> to play!",
             reply_markup=join_kb,
             parse_mode="HTML",
         )
-    except Exception:
+        st["cd_msg_id"] = cd_msg.message_id
+    except Exception as _e:
+        print(f"[xmas] countdown send failed: {_e}", flush=True)
         st["active"] = False
         st["phase"] = "idle"
         return
 
-    for rem in range(total_sec - 20, -1, -20):
+    while st["active"]:
+        rem = int(end_ts - _t.time())
+        if rem <= 0:
+            break
+        await asyncio.sleep(min(30, rem))
         if not st["active"]:
             return
-        await asyncio.sleep(20)
-        if not st["active"]:
-            return
-        mm, ss = divmod(max(0, rem), 60)
+        rem = max(0, int(end_ts - _t.time()))
+        mm, ss = divmod(rem, 60)
         try:
             await bot.edit_message_text(
                 chat_id=cid,
-                message_id=cd_msg.message_id,
+                message_id=st["cd_msg_id"],
                 text=(
                     f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
                     f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
                     f"{_xmas_e(6,'⏳')} Starting in: <b>{mm:02d}:{ss:02d}</b>\n"
                     f"{_xmas_e(7,'👥')} Joined: <b>{len(st['joined_all'])}</b>\n\n"
-                    f"Tap below to verify you're in <b>@Paidhat</b>!"
+                    f"Tap <b>Join Event</b> below — you must be in <b>@Paidhat</b> to play!"
                 ),
                 reply_markup=join_kb,
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
+            st["cd_last_edit"] = _t.time()
+        except Exception as _e:
+            print(f"[xmas] countdown edit skip ({mm:02d}:{ss:02d}): {_e}", flush=True)
+
+    # Tag all joined participants right when the event starts!
+    if st["joined_all"]:
+        mentions = []
+        for _u_id, _u_name in list(st["joined_all"].items()):
+            clean_nm = html.escape(str(_u_name).lstrip("@") or "Player")
+            mentions.append(f'<a href="tg://user?id={_u_id}">@{clean_nm}</a>')
+        for i in range(0, len(mentions), 20):
+            chunk = " ".join(mentions[i:i + 20])
+            try:
+                await bot.send_message(
+                    cid,
+                    f"{_xmas_header_bar(0)} <b>CHRISTMAS EVENT IS STARTING NOW!</b> {_xmas_header_bar(2)}\n\n"
+                    f"Get ready: {chunk}",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
 
     # 2. Run 14 rounds (~2 min each: 25s Join Round + ~90s Play + 5s Pause ≈ 28m)
     for rnum, rtype, rname, remoji, rdesc in XMAS_ROUNDS:
@@ -2434,9 +2463,35 @@ async def handle_xmas_cb(cb: CallbackQuery):
 
     if data == "xmas_join_event":
         if not await _is_in_paidhat(uid):
-            return await cb.answer("Join @Paidhat first to play!", show_alert=True)
+            return await cb.answer("Join @Paidhat first, then tap Join Event to take part!", show_alert=True)
         st["joined_all"][uid] = uname
-        return await cb.answer("You're in the Christmas Event!", show_alert=True)
+        await cb.answer(f"You're in! Total joined: {len(st['joined_all'])}", show_alert=True)
+        import time as _t
+        if st.get("phase") == "countdown" and st.get("cd_msg_id") and (_t.time() - st.get("cd_last_edit", 0)) >= 3.0:
+            st["cd_last_edit"] = _t.time()
+            rem = max(0, int(st.get("cd_end_ts", _t.time()) - _t.time()))
+            mm, ss = divmod(rem, 60)
+            try:
+                j_kb = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🎄 Join Event", callback_data="xmas_join_event")],
+                    [InlineKeyboardButton(text="📢 Join @Paidhat First", url="https://t.me/Paidhat")],
+                ])
+                await bot.edit_message_text(
+                    chat_id=st["paidhat_chat_id"] or XMAS_CHANNEL,
+                    message_id=st["cd_msg_id"],
+                    text=(
+                        f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
+                        f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
+                        f"{_xmas_e(6,'⏳')} Starting in: <b>{mm:02d}:{ss:02d}</b>\n"
+                        f"{_xmas_e(7,'👥')} Joined: <b>{len(st['joined_all'])}</b>\n\n"
+                        f"Tap <b>Join Event</b> below — you must be in <b>@Paidhat</b> to play!"
+                    ),
+                    reply_markup=j_kb,
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        return
 
     if data.startswith("xmas_joinr_"):
         rn = int(data.split("_")[2])
