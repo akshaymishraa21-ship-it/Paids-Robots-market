@@ -2555,6 +2555,10 @@ async def _run_christmas_event():
 
 
 
+class SantaPhotoState(StatesGroup):
+    uploading = State()
+
+
 @dp.message(F.chat.type == "private", Command("santa"))
 async def cmd_santa_photos(message: Message, state: FSMContext):
     if not is_disturbor_dm(message):
