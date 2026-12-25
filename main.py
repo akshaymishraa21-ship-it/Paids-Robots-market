@@ -1,3 +1,4 @@
+import re
 import asyncio
 import sqlite3
 import logging
@@ -1922,6 +1923,619 @@ async def save_refer_photo_invalid(message: Message):
     if not is_disturbor_dm(message):
         return
     await message.reply("Please send a <b>photo</b> (or /cancel to exit).", parse_mode="HTML")
+
+
+
+
+# ==============================================================================
+# CHRISTMAS 14-ROUND LIVE EVENT (@Paidhat) — ~40 min (10m countdown + 14 rounds)
+# Commands: /Christmas (start), /stopchristmas (stop), /winner (all 14), /winnerround1..14
+# ==============================================================================
+XMAS_CHANNEL = "@Paidhat"
+XMAS_EMOJI_IDS = [
+    # List 1 (14)
+    "5190723690978886110", "5348134633219307869", "5935896668544176948",
+    "5280749907764848651", "5312307669598486556", "5920155802382896905",
+    "5228834387495240382", "5221964690384495367", "5222189076655907593",
+    "5230979006400046667", "5253675799730464230", "5213410051833733966",
+    "5240060478524236240", "5256030416766246766",
+    # List 2 (14)
+    "5255858639549251782", "5440833702642857683", "5442939099906325301",
+    "5255850496291259327", "5456342073634469772", "5454359873212923789",
+    "5253478445983222118", "5199768849154586589", "5197326034965379636",
+    "5253478445983222118", "5199503707938505333", "5204063760616013585",
+    "5256262340705273199", "5206642759628241872",
+    # List 3 (7)
+    "5199768849154586589", "5463156670609768068", "5253478445983222118",
+    "5289679849147903691", "5296408950504186559", "5440833702642857683",
+    "4920593664222168414",
+]
+
+def _xmas_e(idx: int, fallback: str = "🎄") -> str:
+    eid = XMAS_EMOJI_IDS[idx % len(XMAS_EMOJI_IDS)]
+    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>'
+
+def _xmas_header_bar(round_num: int = 0) -> str:
+    s = round_num * 3
+    return f"{_xmas_e(s, '🎄')}{_xmas_e(s+1, '🎁')}{_xmas_e(s+2, '✨')}"
+
+XMAS_ROUNDS = [
+    (1,  "dice",       "Santa's Dice Dash",        "🎲", "Roll the dice (3 chances)! Highest roll wins."),
+    (2,  "tap",        "Fastest Tap Sprint",       "⚡", "Tap the button fastest (3 chances/drops)!"),
+    (3,  "door",       "Santa's Mystery Door",     "🚪", "Pick from 5 doors (3 chances) to find the hidden gift!"),
+    (4,  "emoji",      "Emoji Copy Race",          "🎄", "Reply with the exact emoji combo (3 tries)!"),
+    (5,  "number",     "Secret Number (1-50)",     "🔢", "Guess the secret number 1–50 (3 tries). Closest wins!"),
+    (6,  "trivia",     "Christmas Trivia",         "❓", "Tap the right holiday answer (3 chances)!"),
+    (7,  "basket",     "Reindeer Hoop",            "🏀", "Shoot basketball (3 chances)! Highest score wins."),
+    (8,  "scramble",   "Word Unscramble",          "🔤", "Unscramble the Christmas word (3 tries)!"),
+    (9,  "football",   "Penalty Kick",             "⚽", "Kick the football (3 chances)! Highest score wins."),
+    (10, "math",       "Quick Math Sprint",        "🧮", "Solve the festive math problem (3 tries)!"),
+    (11, "box",        "Mystery Gift Boxes",       "🎁", "Pick from 5 gift boxes (3 chances) for the prize!"),
+    (12, "bowling",    "Snowball Bowling",         "🎳", "Bowl your ball (3 chances)! Strike (6) wins."),
+    (13, "reverse",    "Backwards Word Race",      "🔁", "Type the reversed Christmas word properly (3 tries)!"),
+    (14, "dart",       "Grand Finale: Bullseye",   "🎯", "Throw darts (3 chances)! Bullseye (6) wins the final gift."),
+]
+
+XMAS_TRIVIA = [
+    ("Which reindeer has a glowing red nose?", ["Rudolph", "Dasher", "Comet", "Cupid"], 0),
+    ("What date is Christmas Day?", ["Dec 24", "Dec 25", "Dec 26", "Jan 1"], 1),
+    ("Where does Santa live?", ["South Pole", "North Pole", "Mars", "Alaska"], 1),
+]
+XMAS_SCRAMBLES = [("REINDEER", "EREDNREI"), ("SNOWMAN", "NOMSWAN"), ("PRESENTS", "SPENETRS"), ("CHIMNEY", "YMEINHC")]
+XMAS_REVERSES = [("MERRY", "YRREM"), ("SANTA", "ATNAS"), ("GIFTS", "STFIG"), ("FROST", "TSORF")]
+XMAS_EMOJI_COMBOS = ["🎄🎅🎁", "❄️⛄🎄", "🎁✨🔔", "🎅🦌⭐"]
+
+XMAS_EVENT_STATE = {
+    "active": False,
+    "task": None,
+    "paidhat_chat_id": None,
+    "origin_chat_id": None,
+    "phase": "idle",  # idle | countdown | join | play | done
+    "round_num": 0,
+    "round_type": "",
+    "round_name": "",
+    "joined_all": {},       # uid -> username
+    "round_joined": {},     # uid -> username
+    "attempts": {},         # uid -> int (max 3)
+    "scores": {},           # uid -> (score, ts)
+    "secret": None,
+    "winning_slot": None,
+    "winner_locked": None,  # (uid, uname, score_text)
+    "winners": {},          # round_num -> (game_name, uid, uname, score_text)
+    "round_msg_id": None,
+}
+
+def _ensure_xmas_table():
+    conn = None
+    try:
+        conn, cur = get_db()
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS christmas_event_winners ("
+            "round_num INTEGER PRIMARY KEY, "
+            "game_name TEXT, "
+            "user_id BIGINT, "
+            "username TEXT, "
+            "score_text TEXT, "
+            "updated_at TEXT)"
+        )
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        if conn:
+            conn.close()
+
+def _save_xmas_winner(round_num: int, game_name: str, uid: int, uname: str, score_text: str):
+    XMAS_EVENT_STATE["winners"][round_num] = (game_name, uid, uname, score_text)
+    conn = None
+    try:
+        conn, cur = get_db()
+        cur.execute(
+            "INSERT INTO christmas_event_winners (round_num, game_name, user_id, username, score_text, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(round_num) DO UPDATE SET game_name=excluded.game_name, user_id=excluded.user_id, "
+            "username=excluded.username, score_text=excluded.score_text, updated_at=excluded.updated_at",
+            (int(round_num), str(game_name), int(uid), str(uname), str(score_text), datetime.utcnow().isoformat()),
+        )
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        if conn:
+            conn.close()
+
+def _load_xmas_winners() -> dict:
+    _ensure_xmas_table()
+    out = dict(XMAS_EVENT_STATE["winners"])
+    conn = None
+    try:
+        conn, cur = get_db()
+        cur.execute("SELECT round_num, game_name, user_id, username, score_text FROM christmas_event_winners ORDER BY round_num ASC")
+        for r in cur.fetchall():
+            out[int(r[0])] = (str(r[1]), int(r[2]), str(r[3]), str(r[4]))
+    except Exception:
+        pass
+    finally:
+        if conn:
+            conn.close()
+    return out
+
+def _is_xmas_host(uid: int, uname: str = "") -> bool:
+    return int(uid) == OWNER_ID or str(uname or "").lstrip("@").lower() == "disturbor"
+
+async def _is_in_paidhat(uid: int) -> bool:
+    try:
+        m = await bot.get_chat_member(XMAS_CHANNEL, uid)
+        return m.status not in ("left", "kicked")
+    except Exception:
+        return True  # fail-open only if Telegram API temporarily errors on private lookup
+
+async def _run_christmas_event():
+    st = XMAS_EVENT_STATE
+    cid = st["paidhat_chat_id"] or XMAS_CHANNEL
+    _ensure_xmas_table()
+
+    # 1. 10-minute live countdown
+    st["phase"] = "countdown"
+    total_sec = 600
+    join_kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🎄 I'm In! (Verify @Paidhat)", callback_data="xmas_join_event")
+    ]])
+    try:
+        cd_msg = await bot.send_message(
+            cid,
+            f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
+            f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
+            f"{_xmas_e(6,'⏳')} Starting in: <b>10:00</b>\n"
+            f"{_xmas_e(7,'👥')} Joined: <b>0</b>\n\n"
+            f"Tap below to verify you're in <b>@Paidhat</b>!",
+            reply_markup=join_kb,
+            parse_mode="HTML",
+        )
+    except Exception:
+        st["active"] = False
+        st["phase"] = "idle"
+        return
+
+    for rem in range(total_sec - 20, -1, -20):
+        if not st["active"]:
+            return
+        await asyncio.sleep(20)
+        if not st["active"]:
+            return
+        mm, ss = divmod(max(0, rem), 60)
+        try:
+            await bot.edit_message_text(
+                chat_id=cid,
+                message_id=cd_msg.message_id,
+                text=(
+                    f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND LIVE EVENT</b> {_xmas_header_bar(4)}\n\n"
+                    f"{_xmas_e(5,'🎁')} <b>14 Rounds • 14 Gifts • 3 Chances Per Round</b>\n"
+                    f"{_xmas_e(6,'⏳')} Starting in: <b>{mm:02d}:{ss:02d}</b>\n"
+                    f"{_xmas_e(7,'👥')} Joined: <b>{len(st['joined_all'])}</b>\n\n"
+                    f"Tap below to verify you're in <b>@Paidhat</b>!"
+                ),
+                reply_markup=join_kb,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+    # 2. Run 14 rounds (~2 min each: 25s Join Round + ~90s Play + 5s Pause ≈ 28m)
+    for rnum, rtype, rname, remoji, rdesc in XMAS_ROUNDS:
+        if not st["active"]:
+            return
+        st["round_num"] = rnum
+        st["round_type"] = rtype
+        st["round_name"] = rname
+        st["round_joined"] = {}
+        st["attempts"] = {}
+        st["scores"] = {}
+        st["secret"] = None
+        st["winning_slot"] = None
+        st["winner_locked"] = None
+
+        # Join Round phase (25 seconds)
+        st["phase"] = "join"
+        rj_kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=f"🎄 Join Round {rnum} ({rname})", callback_data=f"xmas_joinr_{rnum}")
+        ]])
+        round_cap = (
+            f"{_xmas_header_bar(rnum)} <b>ROUND {rnum}/14 — {rname}</b> {remoji}\n\n"
+            f"{_xmas_e(rnum+10,'🎁')} {rdesc}\n"
+            f"{_xmas_e(rnum+12,'⏳')} <b>Tap Join Round below!</b> (25s • @Paidhat members only)\n"
+            f"{_xmas_e(rnum+14,'👥')} Round players: <b>0</b>"
+        )
+        rfid = (get_setting(f"xmas_round_photo_{rnum}", "") or "").strip()
+        try:
+            if rfid:
+                r_msg = await bot.send_photo(cid, photo=rfid, caption=round_cap, reply_markup=rj_kb, parse_mode="HTML")
+            else:
+                r_msg = await bot.send_message(cid, round_cap, reply_markup=rj_kb, parse_mode="HTML")
+            st["round_msg_id"] = r_msg.message_id
+        except Exception:
+            try:
+                r_msg = await bot.send_message(cid, round_cap, reply_markup=rj_kb, parse_mode="HTML")
+                st["round_msg_id"] = r_msg.message_id
+            except Exception:
+                pass
+        await asyncio.sleep(25)
+        if not st["active"]:
+            return
+
+        # Play phase (~90 seconds, 3 chances per player)
+        st["phase"] = "play"
+        play_kb = None
+        extra_line = ""
+        if rtype == "tap":
+            play_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚡ GRAB GIFT!", callback_data=f"xmas_tap_{rnum}")]])
+            extra_line = "Tap <b>GRAB GIFT!</b> as fast as you can!"
+        elif rtype == "door":
+            st["winning_slot"] = random.randint(1, 5)
+            play_kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=f"🚪 {i}", callback_data=f"xmas_door_{rnum}_{i}") for i in range(1, 6)
+            ]])
+            extra_line = "Pick a <b>Door (1–5)</b>! Each player gets <b>3 chances</b>."
+        elif rtype == "box":
+            st["winning_slot"] = random.randint(1, 5)
+            play_kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=f"🎁 {i}", callback_data=f"xmas_box_{rnum}_{i}") for i in range(1, 6)
+            ]])
+            extra_line = "Open a <b>Gift Box (1–5)</b>! Each player gets <b>3 chances</b>."
+        elif rtype == "trivia":
+            q, opts, ans_idx = XMAS_TRIVIA[rnum % len(XMAS_TRIVIA)]
+            st["secret"] = str(ans_idx)
+            play_kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text=opts[0], callback_data=f"xmas_triv_{rnum}_0"), InlineKeyboardButton(text=opts[1], callback_data=f"xmas_triv_{rnum}_1")],
+                [InlineKeyboardButton(text=opts[2], callback_data=f"xmas_triv_{rnum}_2"), InlineKeyboardButton(text=opts[3], callback_data=f"xmas_triv_{rnum}_3")],
+            ])
+            extra_line = f"<b>{q}</b>"
+        elif rtype == "number":
+            st["secret"] = str(random.randint(1, 50))
+            extra_line = "Type a number from <b>1 to 50</b> in chat! (3 tries)"
+        elif rtype == "scramble":
+            ans, scr = random.choice(XMAS_SCRAMBLES)
+            st["secret"] = ans
+            extra_line = f"Unscramble: <b>{scr}</b> (3 tries)"
+        elif rtype == "reverse":
+            ans, rev = random.choice(XMAS_REVERSES)
+            st["secret"] = ans
+            extra_line = f"Type this properly: <b>{rev}</b> (3 tries)"
+        elif rtype == "emoji":
+            combo = random.choice(XMAS_EMOJI_COMBOS)
+            st["secret"] = combo
+            extra_line = f"Send this exact combo: <b>{combo}</b> (3 tries)"
+        elif rtype == "math":
+            a, b, c = random.randint(4, 15), random.randint(2, 6), random.randint(3, 18)
+            st["secret"] = str(a * b + c)
+            extra_line = f"Solve: <b>{a} × {b} + {c}</b> (3 tries)"
+        else:
+            extra_line = f"Send <b>{remoji}</b> in chat now! (<b>3 chances</b> each)"
+
+        try:
+            await bot.send_message(
+                cid,
+                f"{_xmas_header_bar(rnum+1)} <b>ROUND {rnum} LIVE — {rname}</b> {remoji}\n\n"
+                f"{extra_line}\n"
+                f"{_xmas_e(rnum+20,'⏱')} <i>Round ends in 90 seconds!</i>",
+                reply_markup=play_kb,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+        # Wait up to 90s (ends early only after 15s if a locked instant winner exists)
+        for sec in range(90):
+            if not st["active"]:
+                return
+            if st["winner_locked"] and sec >= 12:
+                break
+            await asyncio.sleep(1)
+
+        # Pick guaranteed winner for this round
+        w_uid, w_uname, w_score = 0, "NoWinner", "-"
+        if st["winner_locked"]:
+            w_uid, w_uname, w_score = st["winner_locked"]
+        elif st["scores"]:
+            if rtype == "number":
+                target = int(st["secret"])
+                best = min(st["scores"].items(), key=lambda kv: (abs(int(kv[1][0]) - target), kv[1][1]))
+                w_uid = best[0]
+                w_score = f"guess {best[1][0]} (secret {target})"
+            else:
+                best = max(st["scores"].items(), key=lambda kv: (kv[1][0], -kv[1][1]))
+                w_uid = best[0]
+                w_score = f"score {best[1][0]}"
+            w_uname = st["round_joined"].get(w_uid) or st["joined_all"].get(w_uid) or f"user_{w_uid}"
+        elif st["round_joined"]:
+            w_uid, w_uname = random.choice(list(st["round_joined"].items()))
+            w_score = "lucky draw"
+        elif st["joined_all"]:
+            w_uid, w_uname = random.choice(list(st["joined_all"].items()))
+            w_score = "lucky draw"
+
+        _save_xmas_winner(rnum, rname, w_uid, w_uname, w_score)
+        try:
+            await bot.send_message(
+                cid,
+                f"{_xmas_header_bar(rnum+2)} <b>ROUND {rnum} COMPLETE!</b>\n"
+                f"{_xmas_e(rnum+25,'🏆')} Winner: <b>@{html.escape(str(w_uname))}</b> ({html.escape(str(w_score))})",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        await asyncio.sleep(5)
+
+    st["active"] = False
+    st["phase"] = "done"
+    try:
+        await bot.send_message(
+            cid,
+            f"{_xmas_header_bar(0)} <b>ALL 14 CHRISTMAS ROUNDS FINISHED!</b> {_xmas_header_bar(9)}\n\n"
+            f"Admin can now run <code>/winner</code> or <code>/winnerround1</code> … <code>/winnerround14</code>!",
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+
+
+class SantaPhotoState(StatesGroup):
+    uploading = State()
+
+@dp.message(F.chat.type == "private", Command("santa"))
+async def cmd_santa_photos(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    await state.clear()
+    await state.set_state(SantaPhotoState.uploading)
+    await state.update_data(round_idx=1)
+    await message.reply(
+        f"{_xmas_header_bar(0)} <b>Santa Round Photos Setup</b>\n\n"
+        f"Send <b>14 images</b> one by one (for Rounds 1 to 14).\n"
+        f"Now send <b>Photo 1/14</b> — <i>{XMAS_ROUNDS[0][2]}</i> (or /cancel):",
+        parse_mode="HTML",
+    )
+
+@dp.message(F.chat.type == "private", SantaPhotoState.uploading, F.photo)
+async def save_santa_round_photo(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    data = await state.get_data()
+    idx = int(data.get("round_idx", 1))
+    fid = message.photo[-1].file_id
+    set_setting(f"xmas_round_photo_{idx}", fid)
+    if idx >= 14:
+        await state.clear()
+        return await message.reply(
+            f"{_xmas_header_bar(14)} <b>All 14 Christmas round images saved!</b>\n"
+            f"Run <code>/Christmas</code> in any chat to launch the event in <b>{XMAS_CHANNEL}</b>.",
+            parse_mode="HTML",
+        )
+    nxt = idx + 1
+    await state.update_data(round_idx=nxt)
+    await message.reply(
+        f"✅ Saved <b>Round {idx}/14</b>!\n"
+        f"Now send <b>Photo {nxt}/14</b> — <i>{XMAS_ROUNDS[nxt - 1][2]}</i>:",
+        parse_mode="HTML",
+    )
+
+@dp.message(F.chat.type == "private", SantaPhotoState.uploading)
+async def save_santa_round_photo_invalid(message: Message, state: FSMContext):
+    if not is_disturbor_dm(message):
+        return
+    if (message.text or "").strip().lower() == "/cancel":
+        await state.clear()
+        return await message.reply("Santa photo setup cancelled.")
+    data = await state.get_data()
+    idx = int(data.get("round_idx", 1))
+    await message.reply(f"Please send a <b>photo</b> for Round {idx}/14 (or /cancel to exit).", parse_mode="HTML")
+
+@dp.message(Command("christmas", "Christmas"))
+async def cmd_christmas(message: Message):
+    if not is_admin(message.from_user):
+        return
+    st = XMAS_EVENT_STATE
+    if st["active"]:
+        return await message.reply("🎄 Christmas event is already running! Use /stopchristmas to stop it.")
+    _ensure_xmas_table()
+    # Pre-seed participants from current chat who are still in @Paidhat
+    st["joined_all"] = {}
+    st["winners"] = {}
+    st["origin_chat_id"] = message.chat.id
+    conn = None
+    try:
+        conn, cur = get_db()
+        cur.execute("SELECT user_id, username FROM active_chat_users WHERE chat_id=? LIMIT 200", (message.chat.id,))
+        for r in cur.fetchall():
+            uid, un = int(r[0]), str(r[1] or f"user_{r[0]}")
+            if _is_xmas_host(uid, un):
+                continue
+            if await _is_in_paidhat(uid):
+                st["joined_all"][uid] = un
+    except Exception:
+        pass
+    finally:
+        if conn:
+            conn.close()
+    try:
+        chat_obj = await bot.get_chat(XMAS_CHANNEL)
+        st["paidhat_chat_id"] = chat_obj.id
+    except Exception:
+        st["paidhat_chat_id"] = XMAS_CHANNEL
+    st["active"] = True
+    st["task"] = asyncio.create_task(_run_christmas_event())
+    await message.reply(
+        f"{_xmas_header_bar(0)} <b>Christmas 14-Round Event Started in {XMAS_CHANNEL}!</b>\n"
+        f"⏳ 10-minute live countdown posted (~40 min total). Pre-loaded <b>{len(st['joined_all'])}</b> verified members.",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("stopchristmas"))
+async def cmd_stop_christmas(message: Message):
+    if not is_admin(message.from_user):
+        return
+    XMAS_EVENT_STATE["active"] = False
+    XMAS_EVENT_STATE["phase"] = "idle"
+    t = XMAS_EVENT_STATE.get("task")
+    if t and not t.done():
+        t.cancel()
+    await message.reply("🛑 Christmas event stopped.")
+
+
+@dp.message(Command("winner"))
+async def cmd_xmas_winner_all(message: Message):
+    if not is_admin(message.from_user):
+        return
+    winners = _load_xmas_winners()
+    if not winners:
+        return await message.reply("No Christmas event winners recorded yet.")
+    lines = [f"{_xmas_header_bar(0)} <b>CHRISTMAS 14-ROUND WINNERS</b> {_xmas_header_bar(3)}\n"]
+    for rn in range(1, 15):
+        if rn in winners:
+            gname, uid, uname, sc = winners[rn]
+            lines.append(f"{_xmas_e(rn,'🎁')} <b>R{rn} ({html.escape(gname)}):</b> @{html.escape(uname)} — {html.escape(sc)}")
+    await message.reply("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(F.text.regexp(r"^/winnerround(\d{1,2})(?:@\w+)?$"))
+async def cmd_xmas_winner_round(message: Message):
+    if not is_admin(message.from_user):
+        return
+    m = re.match(r"^/winnerround(\d{1,2})", (message.text or "").strip())
+    if not m:
+        return
+    rn = int(m.group(1))
+    if rn < 1 or rn > 14:
+        return await message.reply("Use /winnerround1 through /winnerround14.")
+    winners = _load_xmas_winners()
+    if rn not in winners:
+        return await message.reply(f"Round {rn} has no winner recorded yet.")
+    gname, uid, uname, sc = winners[rn]
+    await message.answer(
+        f"{_xmas_header_bar(rn)} <b>ROUND {rn} WINNER</b> {_xmas_e(rn+7,'🏆')}\n\n"
+        f"{_xmas_e(rn+3,'🎁')} Game: <b>{html.escape(gname)}</b>\n"
+        f"{_xmas_e(rn+5,'🎉')} Winner: <b>@{html.escape(uname)}</b> (<code>{uid}</code>)\n"
+        f"{_xmas_e(rn+9,'✨')} Result: {html.escape(sc)}",
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.startswith("xmas_"))
+async def handle_xmas_cb(cb: CallbackQuery):
+    st = XMAS_EVENT_STATE
+    uid = cb.from_user.id
+    uname = cb.from_user.username or cb.from_user.first_name or f"user_{uid}"
+    data = cb.data or ""
+
+    if _is_xmas_host(uid, uname):
+        return await cb.answer("Host @disturbor cannot participate in this event.", show_alert=True)
+
+    if data == "xmas_join_event":
+        if not await _is_in_paidhat(uid):
+            return await cb.answer("Join @Paidhat first to play!", show_alert=True)
+        st["joined_all"][uid] = uname
+        return await cb.answer("You're in the Christmas Event!", show_alert=True)
+
+    if data.startswith("xmas_joinr_"):
+        rn = int(data.split("_")[2])
+        if st["phase"] != "join" or st["round_num"] != rn:
+            return await cb.answer("Join window closed for this round.", show_alert=True)
+        if not await _is_in_paidhat(uid):
+            return await cb.answer("Join @Paidhat first to play!", show_alert=True)
+        st["joined_all"][uid] = uname
+        st["round_joined"][uid] = uname
+        return await cb.answer(f"Joined Round {rn}! You get 3 chances.", show_alert=True)
+
+    if st["phase"] != "play":
+        return await cb.answer("Round not active right now.", show_alert=True)
+    if uid not in st["round_joined"] and not await _is_in_paidhat(uid):
+        return await cb.answer("Join @Paidhat first!", show_alert=True)
+    st["round_joined"][uid] = uname
+
+    used = st["attempts"].get(uid, 0)
+    if used >= 3:
+        return await cb.answer("You used all 3 chances this round!", show_alert=True)
+    st["attempts"][uid] = used + 1
+    left = 3 - st["attempts"][uid]
+
+    if data.startswith("xmas_tap_"):
+        if not st["winner_locked"]:
+            st["winner_locked"] = (uid, uname, "fastest tap")
+            return await cb.answer("FIRST TAP! You got Round " + str(st["round_num"]) + "!", show_alert=True)
+        return await cb.answer(f"Too late! Chances left: {left}")
+
+    if data.startswith("xmas_door_") or data.startswith("xmas_box_"):
+        pick = int(data.split("_")[3])
+        if pick == st["winning_slot"]:
+            if not st["winner_locked"]:
+                st["winner_locked"] = (uid, uname, f"picked #{pick}")
+                return await cb.answer(f"JACKPOT! #{pick} had the gift!", show_alert=True)
+            return await cb.answer(f"#{pick} was right, someone beat you slightly!")
+        return await cb.answer(f"Empty! Chances left: {left}", show_alert=True)
+
+    if data.startswith("xmas_triv_"):
+        pick = data.split("_")[3]
+        if pick == str(st["secret"]):
+            if not st["winner_locked"]:
+                st["winner_locked"] = (uid, uname, "correct trivia")
+                return await cb.answer("CORRECT! You won the round!", show_alert=True)
+            return await cb.answer("Correct, slightly too late!")
+        return await cb.answer(f"Wrong! Chances left: {left}", show_alert=True)
+
+
+@dp.message(
+    lambda m: XMAS_EVENT_STATE["active"]
+    and XMAS_EVENT_STATE["phase"] == "play"
+    and m.chat.id == XMAS_EVENT_STATE["paidhat_chat_id"]
+    and (m.dice or m.text)
+)
+async def handle_xmas_play_msg(message: Message):
+    st = XMAS_EVENT_STATE
+    uid = message.from_user.id
+    uname = message.from_user.username or message.from_user.first_name or f"user_{uid}"
+    if _is_xmas_host(uid, uname):
+        return
+    if uid not in st["round_joined"]:
+        if not await _is_in_paidhat(uid):
+            return
+        st["round_joined"][uid] = uname
+    used = st["attempts"].get(uid, 0)
+    if used >= 3:
+        return
+    rt = st["round_type"]
+    now_ts = datetime.utcnow().timestamp()
+
+    # Dice / Basketball / Football / Bowling / Dart rounds
+    if rt in ("dice", "basket", "football", "bowling", "dart") and message.dice:
+        st["attempts"][uid] = used + 1
+        val = int(message.dice.value)
+        prev = st["scores"].get(uid)
+        if prev is None or val > prev[0]:
+            st["scores"][uid] = (val, now_ts)
+        if rt in ("bowling", "dart") and val == 6 and not st["winner_locked"]:
+            st["winner_locked"] = (uid, uname, f"perfect {val}!")
+        return
+
+    # Text / emoji rounds
+    txt = (message.text or "").strip()
+    if not txt or txt.startswith("/"):
+        return
+    st["attempts"][uid] = used + 1
+    if rt == "number":
+        digits = "".join(c for c in txt if c.isdigit())
+        if digits:
+            g = int(digits)
+            target = int(st["secret"])
+            prev = st["scores"].get(uid)
+            if prev is None or abs(g - target) < abs(prev[0] - target):
+                st["scores"][uid] = (g, now_ts)
+            if g == target and not st["winner_locked"]:
+                st["winner_locked"] = (uid, uname, f"exact {g}!")
+    elif rt in ("scramble", "reverse", "math", "emoji"):
+        if txt.upper() == str(st["secret"]).upper() and not st["winner_locked"]:
+            st["winner_locked"] = (uid, uname, txt)
 
 
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
